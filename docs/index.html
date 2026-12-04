@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Зал слави</title>
+<meta name="description" content="Особистий зал слави пройдених ігор">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+/* VOICE: a modern game library, premium and calm, proud of every finished game
+   IDEA: a console-style showcase; the art of the chosen game lights the whole page
+   PICTURE: 3D studio stage with glossy game cases and a mirror floor; every cover is high-res generative art
+   COLOUR and TYPE: near-black, neutral glass, colour comes from the art; medals bronze/silver/gold; Manrope throughout
+   LAYOUT: glass top bar, hero (info left, 3D carousel right), toolbar, grid or list, side sheet for details, dialog for add/edit */
+:root{color-scheme:dark;--bg:#0B0C10;--s1:rgba(255,255,255,.045);--s2:rgba(255,255,255,.08);--ln:rgba(255,255,255,.09);--ink:#F5F5F7;--mute:#A1A1AA;--h:210;--acc:hsl(var(--h) 85% 68%);--bronze:#D49A6A;--silver:#CBD3DE;--gold:#F4CB5C}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+.wrap{max-width:1280px;margin:0 auto;padding:0 max(4vw,16px)}
+[hidden]{display:none!important}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.top{position:sticky;top:0;z-index:20;background:rgba(11,12,16,.6);backdrop-filter:blur(18px) saturate(1.4);border-bottom:1px solid var(--ln)}
+.top .wrap{display:flex;align-items:center;gap:16px;height:64px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;letter-spacing:-.01em;text-decoration:none;color:inherit;margin-right:auto}
+.logo i{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(135deg,var(--gold),#C58A2E)}
+.srch{position:relative;flex:0 1 300px}
+.srch input{width:100%;height:42px;padding:0 14px 0 40px;border-radius:12px;border:1px solid var(--ln);background:var(--s1);font-size:15px}
+.srch svg{position:absolute;left:13px;top:12px;color:var(--mute)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:12px;border:0;background:var(--ink);color:#0B0C10;font-weight:700;cursor:pointer;white-space:nowrap;transition:transform .15s,background .15s}
+.btn:hover{background:#fff;transform:translateY(-1px)}
+.btn.gl{background:var(--s2);color:var(--ink);border:1px solid var(--ln)}.btn.gl:hover{background:rgba(255,255,255,.14)}
+.btn.sm{min-height:40px;padding:0 14px;font-size:14px}
+.hero{position:relative;overflow:hidden;isolation:isolate}
+.amb{position:absolute;inset:-20%;z-index:-2;background-size:cover;background-position:center;filter:blur(90px) saturate(1.5);opacity:.5;transform:scale(1.1);transition:background-image .6s}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(11,12,16,.2),rgba(11,12,16,.55) 60%,var(--bg))}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.3fr);align-items:center;gap:24px;min-height:min(640px,88vh);padding-block:32px}
+.info{display:flex;flex-direction:column;gap:18px}
+.kick{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;color:var(--mute)}
+.kick b{color:var(--ink);padding:4px 10px;border-radius:999px;background:var(--s2);border:1px solid var(--ln)}
+.info h1{margin:0;font-size:clamp(36px,4.6vw,60px);line-height:1.02;font-weight:800;letter-spacing:-.035em;text-wrap:balance}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.pill{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:999px;background:var(--s1);border:1px solid var(--ln);font-size:14px;font-weight:600;white-space:nowrap}
+.lede{margin:0;color:#D4D4D8;max-width:46ch;font-size:17px}
+.ring{--v:90;--rc:var(--acc);position:relative;width:76px;height:76px;flex:none;border-radius:50%;background:conic-gradient(var(--rc) calc(var(--v)*1%),rgba(255,255,255,.1) 0);display:grid;place-items:center}
+.ring::before{content:"";position:absolute;inset:6px;border-radius:50%;background:#14151B}
+.ring b{position:relative;font-size:22px;font-weight:800;letter-spacing:-.02em}
+.ring.sm{width:52px;height:52px}.ring.sm::before{inset:4px}.ring.sm b{font-size:16px}
+.stage{position:relative;height:min(560px,70vh);cursor:grab;touch-action:pan-y}
+.stage.drag{cursor:grabbing}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.nav3{position:absolute;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;gap:10px}
+.nav3 button{width:44px;height:44px;border-radius:50%;border:1px solid var(--ln);background:rgba(20,21,27,.6);backdrop-filter:blur(10px);display:grid;place-items:center;cursor:pointer}
+.dots{display:flex;gap:6px}.dots i{width:7px;height:7px;border-radius:4px;background:rgba(255,255,255,.3);transition:width .3s}.dots i.on{width:22px;background:var(--ink)}
+.col{padding:40px 0 80px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:28px}
+.bar h2{margin:0 auto 0 0;font-size:28px;font-weight:800;letter-spacing:-.03em}
+.seg{display:inline-flex;padding:4px;border-radius:14px;background:var(--s1);border:1px solid var(--ln)}
+.seg button{min-height:38px;padding:0 14px;border:0;border-radius:10px;background:transparent;color:var(--mute);font-weight:700;font-size:14px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--ink);color:#0B0C10}
+.sel{height:46px;padding:0 12px;border-radius:12px;border:1px solid var(--ln);background:#15161C;font-size:15px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(176px,1fr));gap:32px 22px}
+.card{display:flex;flex-direction:column;gap:12px;padding:0;border:0;background:none;text-align:start;cursor:pointer;perspective:800px}
+.cv{position:relative;display:block;aspect-ratio:3/4;border-radius:14px;overflow:hidden;background:#1A1B22;transform-style:preserve-3d;transition:transform .3s cubic-bezier(.2,.8,.2,1),box-shadow .3s;box-shadow:0 10px 30px -12px rgba(0,0,0,.8),inset 0 0 0 1px rgba(255,255,255,.06);transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))}
+.card:hover .cv,.card:focus-visible .cv{transform:translateY(-6px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));box-shadow:0 24px 40px -14px rgba(0,0,0,.9),0 0 0 1px rgba(255,255,255,.14)}
+.cv img{width:100%;height:100%;object-fit:cover;display:block}
+.cv::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at var(--gx,50%) var(--gy,0%),rgba(255,255,255,.22),transparent 50%);opacity:0;transition:opacity .3s;pointer-events:none}
+.card:hover .cv::after{opacity:1}
+.badge{position:absolute;left:10px;top:10px;display:flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 6px;border-radius:999px;background:rgba(11,12,16,.7);backdrop-filter:blur(8px);font-size:13px;font-weight:700}
+.pin{position:absolute;top:10px;right:10px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(11,12,16,.7);backdrop-filter:blur(8px);color:var(--gold)}
+.cm{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:start}
+.cm b{font-weight:700;line-height:1.25;letter-spacing:-.01em}
+.cm small{font-size:13px;color:var(--mute)}
+.cm .s{font-weight:800;font-size:18px;grid-row:span 2}
+.card.drop .cv img{filter:grayscale(.9) brightness(.7)}
+.prog{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}.prog i{display:block;height:100%;background:var(--ink);border-radius:2px}
+.list{display:flex;flex-direction:column;gap:6px}
+.li{display:grid;grid-template-columns:52px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr) 64px;gap:16px;align-items:center;padding:10px 14px 10px 10px;border-radius:14px;border:1px solid transparent;background:var(--s1);text-align:start;cursor:pointer;width:100%}
+.li:hover{border-color:var(--ln);background:var(--s2)}
+.li img{width:52px;height:69px;object-fit:cover;border-radius:8px}
+.li .t{font-weight:700}.li small{display:block;font-size:13px;color:var(--mute)}
+.li .s{font-weight:800;font-size:18px;text-align:right}
+.empty{grid-column:1/-1;padding:60px 0;text-align:center;color:var(--mute)}
+footer{border-top:1px solid var(--ln);padding:24px 0 48px;color:var(--mute);font-size:13px}
+dialog{border:0;padding:0;color:var(--ink);background:#121318;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+dialog::backdrop{background:rgba(5,6,8,.6);backdrop-filter:blur(6px)}
+.sheet{margin:0 0 0 auto;height:100dvh;max-height:100dvh;width:min(520px,100%);border-left:1px solid var(--ln)}
+.sheet[open]{animation:sl .35s cubic-bezier(.2,.8,.2,1)}
+@keyframes sl{from{transform:translateX(40px);opacity:0}}
+.shin{padding:24px;display:flex;flex-direction:column;gap:20px}
+.x{position:absolute;top:14px;right:14px;width:44px;height:44px;border-radius:12px;border:1px solid var(--ln);background:rgba(18,19,24,.8);backdrop-filter:blur(8px);display:grid;place-items:center;cursor:pointer;z-index:3}
+.shhead{display:grid;grid-template-columns:150px minmax(0,1fr);gap:18px;align-items:end;perspective:800px}
+.shhead .cv{border-radius:12px}
+.shhead h3{margin:0 0 8px;font-size:26px;line-height:1.08;font-weight:800;letter-spacing:-.03em;text-wrap:balance}
+.lvl{display:flex;align-items:center;gap:14px;padding:14px;border-radius:16px;background:var(--s1);border:1px solid var(--ln)}
+.lvl b{display:block;font-size:16px}.lvl span{font-size:14px;color:var(--mute)}
+.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.facts div{padding:12px 14px;border-radius:14px;background:var(--s1);border:1px solid var(--ln)}
+.facts span{display:block;font-size:13px;color:var(--mute);margin-bottom:2px}
+.facts strong{font-weight:700}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tags span{padding:5px 11px;border-radius:999px;background:var(--s2);font-size:13px;font-weight:600}
+.quote{margin:0;font-size:17px;line-height:1.6;color:#E4E4E7}
+.sec{font-size:13px;font-weight:700;color:var(--mute);margin:0 0 10px}
+.runb{padding:16px;border-radius:16px;background:var(--s1);border:1px solid var(--ln);display:flex;flex-direction:column;gap:14px}
+.runh{display:flex;justify-content:space-between;gap:10px;align-items:baseline}.runh b{font-weight:700}.runh small{color:var(--mute);font-size:13px}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.step{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.step::before{content:"";position:absolute;top:16px;right:50%;width:100%;height:2px;background:rgba(255,255,255,.12)}
+.step:first-child::before{display:none}
+.step.done::before{background:var(--ink)}
+.dot{position:relative;z-index:1;width:34px;height:34px;display:grid;place-items:center;border-radius:50%;background:#17181E}
+.dot i{width:18px;height:18px;border-radius:50%;border:2px dashed rgba(255,255,255,.32)}
+.step.skip .dot i{border-style:solid;opacity:.35}
+.sl{font-weight:700;font-size:14px}
+.sd{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--ln);background:transparent;font-size:13px;font-weight:600;cursor:pointer;color:var(--ink)}
+.step.todo .sd{border-style:dashed;color:var(--mute)}.step.todo .sd:hover{color:var(--ink)}
+.sd:hover{background:var(--s2)}
+.step small{font-size:13px;color:var(--mute);min-height:44px;display:flex;align-items:center}
+.mse{display:grid;gap:10px;padding-top:14px;border-top:1px solid var(--ln)}
+.mse label{font-size:14px;font-weight:600;color:var(--mute)}
+.msr{display:flex;flex-direction:column;gap:8px}
+.msrow{display:grid;grid-template-columns:minmax(0,1fr) 190px 120px;gap:10px;align-items:center;padding:6px 10px;border-radius:12px;background:var(--s1);border:1px solid var(--ln)}
+.ck{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600;cursor:pointer}
+.ck input{width:20px;height:20px;margin:0;accent-color:#F5F5F7}
+.ck.small{font-size:13px;color:var(--mute);font-weight:500}
+.msrow .sel:disabled{opacity:.35}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.mini{display:none;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:12px;border-radius:14px;background:var(--s1);border:1px solid var(--ln)}
+.mini.on{display:grid}
+.mini .sel{height:44px;width:100%;font-size:15px}
+.mini .btn{grid-column:1/-1}
+.dlg{width:min(720px,calc(100% - 24px));max-height:calc(100dvh - 24px);border-radius:22px}
+form.ed{padding:28px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+form.ed h3{grid-column:1/-1;margin:0;font-size:24px;font-weight:800;letter-spacing:-.03em}
+.f{display:flex;flex-direction:column;gap:8px}.f.w{grid-column:1/-1}
+.f>label,.f legend{font-size:14px;font-weight:600;color:var(--mute);padding:0}
+.f .sel{width:100%}
+fieldset{border:0;margin:0;padding:0}
+.ch{display:flex;flex-wrap:wrap;gap:6px}
+.ch label{position:relative}
+.ch input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.ch span{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--ln);background:var(--s1);font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap}
+.ch input:checked+span{background:var(--ink);color:#0B0C10;border-color:var(--ink)}
+.ch input:focus-visible+span{outline:2px solid var(--acc);outline-offset:2px}
+.rng{display:flex;align-items:center;gap:14px}
+.rng input{flex:1;height:44px;accent-color:var(--ink)}
+.rng output{font-size:26px;font-weight:800;min-width:3.2ch;text-align:right;letter-spacing:-.02em}
+.two{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center}
+.err{grid-column:1/-1;margin:0;color:#FCA5A5;min-height:1.2em;font-size:14px}
+.fa{grid-column:1/-1;display:flex;justify-content:flex-end;gap:10px}
+.toast{position:fixed;left:50%;bottom:24px;z-index:50;transform:translate(-50%,calc(100% + 40px));visibility:hidden;display:flex;align-items:center;gap:10px;padding:12px 18px;border-radius:14px;background:#F5F5F7;color:#0B0C10;font-weight:700;transition:transform .4s cubic-bezier(.2,.8,.2,1);max-width:calc(100% - 32px)}
+.toast.on{transform:translate(-50%,0);visibility:visible}
+.ro .own{display:none!important}
+.sug{display:flex;flex-direction:column;gap:4px;max-height:320px;overflow-y:auto;padding:6px;border-radius:14px;background:#17181E;border:1px solid var(--ln)}
+.sg{display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;align-items:center;padding:6px;border:0;border-radius:10px;background:transparent;text-align:start;cursor:pointer;min-height:56px}
+.sg:hover,.sg:focus-visible{background:var(--s2)}
+.sg img,.sg .ph{width:40px;height:53px;border-radius:6px;object-fit:cover;background:var(--s2);display:block}
+.sg b{display:block;font-weight:700}.sg small{color:var(--mute);font-size:13px}
+.pk{display:flex;align-items:center;gap:12px;padding:8px;border-radius:12px;background:var(--s1);border:1px solid var(--ln)}
+.pk img{width:44px;height:58px;border-radius:6px;object-fit:cover}
+.pk span{flex:1;font-size:14px}.pk small{display:block;color:var(--mute)}
+.danger{color:#FCA5A5!important;border-color:rgba(252,165,165,.35)!important}
+.runh .del{min-height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--ln);background:transparent;color:var(--mute);font-size:13px;cursor:pointer}
+@media (max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr);min-height:0}.stage{height:420px;order:-1}.srch{display:none}.li{grid-template-columns:52px minmax(0,1fr) 56px}.li .hide{display:none}}
+@media (max-width:560px){.msrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.msrow .ck.small{grid-column:1/-1}form.ed{grid-template-columns:minmax(0,1fr);padding:20px}.shhead{grid-template-columns:110px minmax(0,1fr)}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 14px}.bar h2{width:100%}.mini{grid-template-columns:minmax(0,1fr)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<linearGradient id="mB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F1C29A"/><stop offset=".5" stop-color="#B8733F"/><stop offset="1" stop-color="#E4A979"/></linearGradient>
+<linearGradient id="mS" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".5" stop-color="#9AA5B5"/><stop offset="1" stop-color="#E5EAF1"/></linearGradient>
+<linearGradient id="mG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF1B8"/><stop offset=".5" stop-color="#D9A21E"/><stop offset="1" stop-color="#FFE07A"/></linearGradient>
+</defs></svg>
+<header class="top"><div class="wrap">
+<a class="logo" href="#top"><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2A1D05" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg></i>Зал слави</a>
+<div class="srch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><label for="q" class="vh">Пошук гри</label><input id="q" type="search" placeholder="Пошук гри" autocomplete="off"></div>
+<button class="btn gl" type="button" id="auth" data-act="auth">Увійти</button>
+<button class="btn own" type="button" data-act="add"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Додати гру</button>
+</div></header>
+<main id="top">
+<section class="hero" aria-label="Пантеон">
+<div class="amb" id="amb"></div>
+<div class="wrap">
+<div class="info" id="info"></div>
+<div class="stage" id="stage"><canvas id="c3d" aria-hidden="true"></canvas>
+<div class="nav3"><button type="button" data-act="prev" aria-label="Попередня гра пантеону"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><div class="dots" id="dots"></div><button type="button" data-act="next" aria-label="Наступна гра пантеону"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+</div>
+</div>
+</section>
+<section class="col wrap" id="collection">
+<div class="bar">
+<h2>Колекція</h2>
+<div class="seg" role="group" aria-label="Статус" id="segS"></div>
+<div class="seg" role="group" aria-label="Рівень проходження" id="segL"></div>
+<label for="plat" class="vh">Платформа</label><select class="sel" id="plat"></select>
+<label for="sort" class="vh">Сортування</label><select class="sel" id="sort"><option value="score">За оцінкою</option><option value="date">Нещодавні</option><option value="hours">За годинами</option><option value="name">За назвою</option></select>
+<div class="seg" role="group" aria-label="Вигляд" id="segV"></div>
+</div>
+<div id="out"></div>
+</section>
+</main>
+<footer class="wrap"><div class="row" style="justify-content:space-between"><span>Зал слави · обкладинки: IGDB</span><button class="btn sm gl own" type="button" data-act="export">Завантажити резервну копію (JSON)</button></div></footer>
+
+<dialog class="sheet" id="sheet" aria-label="Картка гри"><button class="x" type="button" data-act="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="shin" id="shin"></div></dialog>
+
+<dialog class="dlg" id="ed"><form class="ed" id="edf" novalidate>
+<button class="x" type="button" data-act="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+<h3 id="edh">Додати гру</h3>
+<div class="f w"><label for="e-t">Назва</label><input class="sel" id="e-t" name="t" placeholder="Наприклад, Hollow Knight" autocomplete="off"><div class="sug" id="sug" hidden></div><div id="pick"></div><small style="color:var(--mute);font-size:13px">Почни вводити назву і вибери гру зі списку: обкладинка та рік підтягнуться автоматично</small></div>
+<div class="f"><label for="e-p">Платформа</label><select class="sel" id="e-p" name="p"></select></div>
+<div class="f"><label for="e-h">Годин (це проходження)</label><input class="sel" id="e-h" name="h" type="number" min="0" inputmode="numeric" placeholder="0"></div>
+<fieldset class="f w"><legend>Статус</legend><div class="ch" id="e-st"></div></fieldset>
+<fieldset class="f w" id="e-msw"><legend>Етапи проходження</legend><div class="msr" id="e-ms"></div><small id="e-msn" style="color:var(--mute);font-size:13px"></small></fieldset>
+<div class="f w" id="e-dw" hidden><label for="e-d">Коли кинув</label><input class="sel" id="e-d" name="d" type="date"></div>
+<div class="f w" id="e-prw" hidden><label for="e-pr">Де кинув</label><div class="rng"><input id="e-pr" name="pr" type="range" min="5" max="95" step="5" value="40"><output id="e-pro">40%</output></div></div>
+<fieldset class="f w"><legend>Складність</legend><div class="ch" id="e-df"></div></fieldset>
+<div class="f"><span style="font-size:14px;font-weight:600;color:var(--mute)">Досягнення</span><div class="two"><label for="e-a1" class="vh">Отримано</label><input class="sel" id="e-a1" name="a1" type="number" min="0" inputmode="numeric" placeholder="0"><span style="color:var(--mute)">з</span><label for="e-a2" class="vh">Усього</label><input class="sel" id="e-a2" name="a2" type="number" min="0" inputmode="numeric" placeholder="0"></div></div>
+<div class="f w"><label for="e-s">Оцінка</label><div class="rng"><input id="e-s" name="s" type="range" min="1" max="10" step="0.1" value="8"><output id="e-so">8.0</output></div></div>
+<fieldset class="f w"><legend>Теги</legend><div class="ch" id="e-tg"></div></fieldset>
+<div class="f w"><label for="e-r">Відгук</label><textarea class="sel" id="e-r" name="r" rows="3" style="height:auto;padding:12px" placeholder="Що запам'яталось найбільше?"></textarea></div>
+<p class="err" id="e-err" role="alert"></p>
+<div class="fa"><button class="btn gl" type="button" data-act="close">Скасувати</button><button class="btn" type="submit" id="e-ok">Внести в зал</button></div>
+</form></dialog>
+<dialog class="dlg" id="login" style="width:min(460px,calc(100% - 24px))"><form class="ed" id="lf" novalidate style="grid-template-columns:minmax(0,1fr)">
+<button class="x" type="button" data-act="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+<h3>Вхід для власника</h3>
+<p style="margin:0;color:var(--mute)">Надішлемо на пошту посилання для входу. Пароль не потрібен.</p>
+<div class="f"><label for="l-e">Пошта</label><input class="sel" id="l-e" name="email" type="email" autocomplete="email" required></div>
+<p class="err" id="l-msg" role="status" style="color:var(--mute)"></p>
+<div class="fa"><button class="btn" type="submit" id="l-ok">Надіслати посилання</button></div>
+</form></dialog>
+<input type="file" id="file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="config.js"></script>
+<script src="vendor/supabase.min.js"></script>
+<script src="vendor/three.min.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,18 @@
+name = "hall-of-fame-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+# Раз на день о 06:00 UTC: запит до Supabase, щоб безкоштовний проєкт не заснув.
+[triggers]
+crons = ["0 6 * * *"]
+
+[vars]
+# Адреси, з яких сторінці дозволено звертатися до Worker (через кому, без / в кінці).
+ALLOWED_ORIGINS = "https://norland77.github.io,http://localhost:8080"
+# Project URL з Supabase → Project Settings → Data API.
+SUPABASE_URL = "https://mudenveubddujetjvyyw.supabase.co"
+
+# Секрети НЕ пишуться тут. Їх задають командами:
+#   npx wrangler secret put TWITCH_CLIENT_ID
+#   npx wrangler secret put TWITCH_CLIENT_SECRET
+#   npx wrangler secret put SUPABASE_KEY      (publishable / anon ключ)
