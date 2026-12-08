@@ -1,6 +1,10 @@
 // Зал слави — Cloudflare Worker.
 //   GET /search?q=назва   → пошук гри в IGDB (назва, рік, платформи, id обкладинки)
 //   GET /img/<image_id>   → обкладинка з IGDB з CORS-заголовками (для сторінки і 3D-сцени)
+//   GET /msearch?q=назва  → пошук фільму чи серіалу (IMDb suggestions, без ключа)
+//   GET /mdetail?id=tt…   → українська назва, режисер, тривалість, жанри (Wikidata), сезони (TVmaze)
+//   GET /films            → усі фільми (публічно, Cloudflare D1)
+//   POST /films, PUT|DELETE /films/<id> → лише власник (перевірка токена Supabase)
 //   cron (раз на день)    → легкий запит до Supabase, щоб безкоштовний проєкт не призупинявся
 
 const IMG_SIZE = 't_cover_big_2x'; // 528×748
@@ -12,9 +16,12 @@ export default {
     const cors = corsHeaders(request, env);
 
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-    if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
 
     try {
+      if (url.pathname === '/films' || url.pathname.startsWith('/films/')) return await films(request, url, env, cors);
+      if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
+      if (url.pathname === '/msearch') return await msearch(url, ctx, cors);
+      if (url.pathname === '/mdetail') return await mdetail(url, ctx, cors);
       if (url.pathname === '/search') return await search(url, env, ctx, cors);
       if (url.pathname.startsWith('/img/')) return await image(url.pathname.slice(5), ctx);
       if (url.pathname === '/') return json({ ok: true }, 200, cors);
@@ -35,8 +42,8 @@ function corsHeaders(request, env) {
   const origin = (request.headers.get('Origin') || '').toLowerCase();
   return {
     'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0] || 'null',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
     Vary: 'Origin',
   };
 }
@@ -108,11 +115,119 @@ async function image(id, ctx) {
   });
 }
 
+const sbBase = (env) => String(env.SUPABASE_URL || '').replace(/\/(rest|auth)\/v1\/?.*$/, '').replace(/\/+$/, '');
+const sbKey = (env) => env.SUPABASE_KEY || env.SUPABASE_PUBLISHABLE;
+
 async function keepSupabaseAwake(env) {
-  if (!env.SUPABASE_URL || !env.SUPABASE_KEY) return;
-  const base = String(env.SUPABASE_URL).replace(/\/(rest|auth)\/v1\/?.*$/, '').replace(/\/+$/, '');
-  const res = await fetch(`${base}/rest/v1/games?select=id&limit=1`, {
-    headers: { apikey: env.SUPABASE_KEY, Authorization: `Bearer ${env.SUPABASE_KEY}` },
+  if (!env.SUPABASE_URL || !sbKey(env)) return;
+  const res = await fetch(`${sbBase(env)}/rest/v1/games?select=id&limit=1`, {
+    headers: { apikey: sbKey(env), Authorization: `Bearer ${sbKey(env)}` },
   });
   console.log('supabase keep-alive', res.status);
+}
+
+/* ---------- Кінозал: пошук ---------- */
+const cached = async (key, ttl, ctx, make) => {
+  const k = new Request('https://hof.internal/' + key);
+  const hit = await caches.default.match(k);
+  if (hit) return hit.json();
+  const val = await make();
+  ctx.waitUntil(caches.default.put(k, new Response(JSON.stringify(val), { headers: { 'Cache-Control': `max-age=${ttl}` } })));
+  return val;
+};
+const poster = (u) => (typeof u === 'string' && /^https:\/\/m\.media-amazon\.com\/images\//.test(u) ? u.replace(/\._V1_.*\.jpg$/, '._V1_SX600.jpg') : null);
+const KINDS = { feature: 'film', 'TV movie': 'film', 'TV series': 'series', 'TV mini-series': 'series', 'TV miniseries': 'series' };
+
+async function msearch(url, ctx, cors) {
+  const q = (url.searchParams.get('q') || '').replace(/[\/\\?#%]/g, ' ').trim().slice(0, 80);
+  if (q.length < 2) return json([], 200, cors);
+  const out = await cached('msearch?q=' + encodeURIComponent(q.toLowerCase()), 86400, ctx, async () => {
+    const res = await fetch(`https://v3.sg.media-imdb.com/suggestion/x/${encodeURIComponent(q.toLowerCase())}.json`, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!res.ok) throw new Error('imdb ' + res.status);
+    const d = await res.json();
+    return (d.d || []).filter((x) => /^tt\d+$/.test(x.id) && KINDS[x.q]).slice(0, 8).map((x) => ({ id: x.id, name: x.l, year: x.y || null, kind: KINDS[x.q], poster: poster(x.i && x.i.imageUrl), stars: x.s || '' }));
+  });
+  return json(out, 200, cors);
+}
+
+async function mdetail(url, ctx, cors) {
+  const id = url.searchParams.get('id') || '';
+  if (!/^tt\d{4,10}$/.test(id)) return json({ error: 'bad id' }, 400, cors);
+  const out = await cached('mdetail2?id=' + id, 604800, ctx, async () => {
+    const sparql = `SELECT ?uk ?en ?dur (GROUP_CONCAT(DISTINCT ?dl;separator=", ") AS ?dirs) (GROUP_CONCAT(DISTINCT ?cl;separator=", ") AS ?creators) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?genres) WHERE { ?item wdt:P345 "${id}". OPTIONAL{?item rdfs:label ?uk FILTER(lang(?uk)="uk")} OPTIONAL{?item rdfs:label ?en FILTER(lang(?en)="en")} OPTIONAL{?item wdt:P2047 ?dur} OPTIONAL{?item wdt:P57 ?d. ?d rdfs:label ?dl FILTER(lang(?dl)="uk")} OPTIONAL{?item wdt:P170 ?c. ?c rdfs:label ?cl FILTER(lang(?cl)="uk")} OPTIONAL{?item wdt:P136 ?g. ?g rdfs:label ?gl FILTER(lang(?gl)="uk")} } GROUP BY ?uk ?en ?dur LIMIT 1`;
+    const [wd, tv] = await Promise.all([
+      wikidata(sparql).then((x) => (x && !x.err ? x : wikidata(sparql))),
+      fetch(`https://api.tvmaze.com/lookup/shows?imdb=${id}`, { redirect: 'follow' }).then(async (r) => {
+        if (!r.ok) return null;
+        const show = await r.json();
+        const ss = await fetch(`https://api.tvmaze.com/shows/${show.id}/seasons`).then((x) => (x.ok ? x.json() : []));
+        return { seasons: ss.filter((x) => x.premiereDate).length || ss.length, runtime: show.averageRuntime || show.runtime || null };
+      }).catch(() => null),
+    ]);
+    const partial = !wd || !!wd.err;
+    const b = (!partial && wd.results && wd.results.bindings[0]) || {};
+    const v = (k) => (b[k] && b[k].value) || null;
+    const genres = (v('genres') || '').split('|').filter(Boolean).map((g) => g.replace(/\s*фільм$/i, '').replace(/^фільм[- ]/i, '')).filter((g) => g.length < 30).slice(0, 2);
+    const names = (v('creators') || v('dirs') || '').split(', ').filter(Boolean);
+    const res = { uk: v('uk'), en: v('en'), dur: v('dur') ? Math.round(+v('dur')) : null, dir: names.length > 3 ? null : names.join(', ') || null, genres, seasons: tv ? tv.seasons : null, epMin: tv ? tv.runtime : null };
+    if (partial) { const e = new Error('partial'); e.partial = res; throw e; }
+    return res;
+  }).catch((e) => { if (e.partial) return e.partial; throw e; });
+  return json(out, 200, cors);
+}
+
+const wikidata = (sparql) => fetch('https://query.wikidata.org/sparql?query=' + encodeURIComponent(sparql), { headers: { Accept: 'application/sparql-results+json', 'User-Agent': 'HallOfFamePersonal/1.0 (https://norland77.github.io/hall-of-fame/)' } })
+  .then(async (r) => (r.ok ? r.json() : { err: r.status + ' ' + (await r.text()).slice(0, 120) })).catch((e) => ({ err: String(e) }));
+
+/* ---------- Кінозал: зберігання (Cloudflare D1) ---------- */
+let schemaReady = false;
+async function db(env) {
+  if (!env.DB) throw new Error('D1 not bound');
+  if (!schemaReady) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS films (id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
+    schemaReady = true;
+  }
+  return env.DB;
+}
+async function isOwner(request, env) {
+  const m = (request.headers.get('Authorization') || '').match(/^Bearer ([\w.-]{20,4000})$/);
+  if (!m || !env.OWNER_ID) return false;
+  const res = await fetch(`${sbBase(env)}/auth/v1/user`, { headers: { apikey: sbKey(env), Authorization: `Bearer ${m[1]}` } });
+  if (!res.ok) return false;
+  const u = await res.json();
+  return !!u && u.id === env.OWNER_ID;
+}
+async function readDoc(request) {
+  const text = await request.text();
+  if (text.length > 60000) throw new Error('too large');
+  const d = JSON.parse(text);
+  if (!d || typeof d !== 'object' || Array.isArray(d) || typeof d.t !== 'string' || !d.t.trim() || d.t.length > 200) throw new Error('bad doc');
+  delete d.id;
+  return JSON.stringify(d);
+}
+async function films(request, url, env, cors) {
+  const D = await db(env);
+  const idPart = url.pathname.slice('/films/'.length);
+  if (request.method === 'GET') {
+    const { results } = await D.prepare('SELECT id, doc FROM films ORDER BY id').all();
+    return json(results.map((r) => ({ ...JSON.parse(r.doc), id: r.id })), 200, { ...cors, 'Cache-Control': 'no-store' });
+  }
+  if (!(await isOwner(request, env))) return json({ error: 'Потрібно увійти як власник залу' }, 401, cors);
+  let doc;
+  if (request.method !== 'DELETE') { try { doc = await readDoc(request); } catch (e) { return json({ error: 'Некоректні дані' }, 400, cors); } }
+  if (request.method === 'POST' && url.pathname === '/films') {
+    const r = await D.prepare('INSERT INTO films (doc) VALUES (?) RETURNING id').bind(doc).first();
+    return json({ id: r.id }, 200, cors);
+  }
+  const id = parseInt(idPart, 10);
+  if (!(id > 0)) return json({ error: 'not found' }, 404, cors);
+  if (request.method === 'PUT') {
+    const r = await D.prepare("UPDATE films SET doc = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").bind(doc, id).run();
+    return r.meta.changes ? json({ id }, 200, cors) : json({ error: 'not found' }, 404, cors);
+  }
+  if (request.method === 'DELETE') {
+    await D.prepare('DELETE FROM films WHERE id = ?').bind(id).run();
+    return json({ ok: true }, 200, cors);
+  }
+  return json({ error: 'method not allowed' }, 405, cors);
 }

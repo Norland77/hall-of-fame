@@ -8,5 +8,5 @@ window.HOF_CONFIG = {
   // Адреса Cloudflare Worker після `npx wrangler deploy`, без / в кінці
   WORKER_URL: 'https://hall-of-fame-api.norland77.workers.dev',
   // Необов'язково: твій User ID (Supabase → Authentication → Users). Тоді сайт показує й дозволяє редагувати лише твої ігри.
-  OWNER_ID: '',
+  OWNER_ID: 'b8882745-ba05-4cf4-ab1c-a4f902895b39',
 };

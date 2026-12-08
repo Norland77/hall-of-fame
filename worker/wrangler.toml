@@ -11,6 +11,16 @@ crons = ["0 6 * * *"]
 ALLOWED_ORIGINS = "https://norland77.github.io,http://localhost:8080"
 # Project URL з Supabase → Project Settings → Data API.
 SUPABASE_URL = "https://mudenveubddujetjvyyw.supabase.co"
+# Публічний (publishable) ключ Supabase: ним Worker перевіряє вхід власника. Не секрет.
+SUPABASE_PUBLISHABLE = "sb_publishable_HBIdbMlx0D6GBPNkXrQZlQ_ZRHp-feP"
+# Лише цей користувач Supabase може змінювати кінозал.
+OWNER_ID = "b8882745-ba05-4cf4-ab1c-a4f902895b39"
+
+# Кінозал: фільми й серіали (Cloudflare D1, безкоштовно до 5 ГБ). Таблиця створюється сама.
+[[d1_databases]]
+binding = "DB"
+database_name = "hall-of-fame"
+database_id = "ca52c8a6-fb19-4819-9e6d-974b04f9ba79"
 
 # Секрети НЕ пишуться тут. Їх задають командами:
 #   npx wrangler secret put TWITCH_CLIENT_ID

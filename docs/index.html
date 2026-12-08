@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Зал слави</title>
-<meta name="description" content="Особистий зал слави пройдених ігор">
+<meta name="description" content="Особистий зал слави: пройдені ігри та переглянуті фільми й серіали">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
 <style>
 /* VOICE: a modern game library, premium and calm, proud of every finished game
@@ -163,6 +163,19 @@ fieldset{border:0;margin:0;padding:0}
 .pk span{flex:1;font-size:14px}.pk small{display:block;color:var(--mute)}
 .danger{color:#FCA5A5!important;border-color:rgba(252,165,165,.35)!important}
 .runh .del{min-height:36px;padding:0 10px;border-radius:9px;border:1px solid var(--ln);background:transparent;color:var(--mute);font-size:13px;cursor:pointer}
+.top .logo{margin-right:4px}
+.halls{display:inline-flex;padding:4px;border-radius:12px;background:var(--s1);border:1px solid var(--ln);margin-right:auto}
+.halls a{min-height:36px;padding:0 14px;border-radius:9px;display:inline-flex;align-items:center;gap:7px;font-weight:700;font-size:14px;color:var(--mute);text-decoration:none}
+.halls a[aria-current=page]{background:var(--ink);color:#0B0C10}
+.hall-films .g-only{display:none!important}
+body:not(.hall-films) .f-only{display:none!important}
+#f-out .cv,#f-shin .cv{aspect-ratio:2/3}
+.ssg{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:6px}
+.sc{min-height:52px;padding:6px 4px;border-radius:10px;border:1px dashed rgba(255,255,255,.22);background:transparent;color:var(--mute);display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.2;cursor:pointer}
+.sc b{font-size:14px;color:var(--ink)}.sc span{font-size:12px}
+.sc.on{border-style:solid;background:var(--s2);color:var(--ink)}
+span.sc{cursor:default}
+.vrow .runh{align-items:center}
 @media (max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr);min-height:0}.stage{height:420px;order:-1}.srch{display:none}.li{grid-template-columns:52px minmax(0,1fr) 56px}.li .hide{display:none}}
 @media (max-width:560px){.msrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.msrow .ck.small{grid-column:1/-1}form.ed{grid-template-columns:minmax(0,1fr);padding:20px}.shhead{grid-template-columns:110px minmax(0,1fr)}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 14px}.bar h2{width:100%}.mini{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -175,12 +188,15 @@ fieldset{border:0;margin:0;padding:0}
 <linearGradient id="mG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF1B8"/><stop offset=".5" stop-color="#D9A21E"/><stop offset="1" stop-color="#FFE07A"/></linearGradient>
 </defs></svg>
 <header class="top"><div class="wrap">
-<a class="logo" href="#top"><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2A1D05" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg></i>Зал слави</a>
-<div class="srch"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><label for="q" class="vh">Пошук гри</label><input id="q" type="search" placeholder="Пошук гри" autocomplete="off"></div>
+<a class="logo" href="#games"><i><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#2A1D05" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/></svg></i>Зал слави</a>
+<nav class="halls" aria-label="Зали"><a href="#games" data-hall="games">Ігри</a><a href="#films" data-hall="films">Кіно</a></nav>
+<div class="srch g-only"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><label for="q" class="vh">Пошук гри</label><input id="q" type="search" placeholder="Пошук гри" autocomplete="off"></div>
+<div class="srch f-only"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><label for="f-q" class="vh">Пошук фільму чи серіалу</label><input id="f-q" type="search" placeholder="Фільм, серіал, режисер" autocomplete="off"></div>
 <button class="btn gl" type="button" id="auth" data-act="auth">Увійти</button>
-<button class="btn own" type="button" data-act="add"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Додати гру</button>
+<button class="btn own f-only" type="button" data-fa="add"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Додати</button>
+<button class="btn own g-only" type="button" data-act="add"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Додати гру</button>
 </div></header>
-<main id="top">
+<main id="top" class="g-only">
 <section class="hero" aria-label="Пантеон">
 <div class="amb" id="amb"></div>
 <div class="wrap">
@@ -202,7 +218,32 @@ fieldset{border:0;margin:0;padding:0}
 <div id="out"></div>
 </section>
 </main>
-<footer class="wrap"><div class="row" style="justify-content:space-between"><span>Зал слави · обкладинки: IGDB</span><button class="btn sm gl own" type="button" data-act="export">Завантажити резервну копію (JSON)</button></div></footer>
+<footer class="wrap g-only"><div class="row" style="justify-content:space-between"><span>Зал слави · обкладинки: IGDB</span><button class="btn sm gl own" type="button" data-act="export">Завантажити резервну копію (JSON)</button></div></footer>
+
+<main id="ftop" class="f-only">
+<section class="hero" aria-label="Пантеон кінозалу">
+<div class="amb" id="f-amb"></div>
+<div class="wrap">
+<div class="info" id="f-info"></div>
+<div class="stage" id="f-stage"><canvas id="f-c3d" aria-hidden="true"></canvas>
+<div class="nav3"><button type="button" data-fa="prev" aria-label="Попередній у пантеоні"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button><div class="dots" id="f-dots"></div><button type="button" data-fa="next" aria-label="Наступний у пантеоні"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
+</div>
+</div>
+</section>
+<section class="col wrap" id="f-collection">
+<div class="bar">
+<h2>Колекція</h2>
+<div class="seg" role="group" aria-label="Статус" id="f-segS"></div>
+<div class="seg" role="group" aria-label="Тип" id="f-segK"></div>
+<label for="f-n" class="vh">Кількість переглядів</label><select class="sel" id="f-n"><option value="all">Будь-яка кількість переглядів</option><option value="1">1 раз</option><option value="2">2 рази</option><option value="3">3 рази</option><option value="4">4 і більше</option></select>
+<label for="f-w" class="vh">Де дивився</label><select class="sel" id="f-w"></select>
+<label for="f-sort" class="vh">Сортування</label><select class="sel" id="f-sort"><option value="score">За оцінкою</option><option value="date">Нещодавні</option><option value="views">За переглядами</option><option value="year">За роком виходу</option><option value="name">За назвою</option></select>
+<div class="seg" role="group" aria-label="Вигляд" id="f-segV"></div>
+</div>
+<div id="f-out"></div>
+</section>
+</main>
+<footer class="wrap f-only"><div class="row" style="justify-content:space-between"><span>Кінозал · постери: IMDb · дані: Wikidata, TVmaze</span><button class="btn sm gl own" type="button" data-fa="export">Завантажити резервну копію (JSON)</button></div></footer>
 
 <dialog class="sheet" id="sheet" aria-label="Картка гри"><button class="x" type="button" data-act="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="shin" id="shin"></div></dialog>
 
@@ -232,6 +273,27 @@ fieldset{border:0;margin:0;padding:0}
 <p class="err" id="l-msg" role="status" style="color:var(--mute)"></p>
 <div class="fa"><button class="btn" type="submit" id="l-ok">Надіслати посилання</button></div>
 </form></dialog>
+<dialog class="sheet" id="f-sheet" aria-label="Картка фільму"><button class="x" type="button" data-fa="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="shin" id="f-shin"></div></dialog>
+<dialog class="dlg" id="f-ed"><form class="ed" id="f-edf" novalidate>
+<button class="x" type="button" data-fa="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+<h3 id="fe-h">Додати фільм чи серіал</h3>
+<div class="f w"><label for="fe-t">Назва</label><input class="sel" id="fe-t" name="t" placeholder="Наприклад, Інтерстеллар" autocomplete="off"><div class="sug" id="fe-sug" hidden></div><div id="fe-pick"></div><small style="color:var(--mute);font-size:13px">Почни вводити назву (краще англійською) і вибери зі списку: постер, рік, режисер, тривалість і сезони підтягнуться самі</small></div>
+<fieldset class="f"><legend>Тип</legend><div class="ch" id="fe-kind"></div></fieldset>
+<div class="f"><label for="fe-y">Рік виходу</label><input class="sel" id="fe-y" name="year" type="number" min="1870" max="2100" inputmode="numeric"></div>
+<div class="f w" id="fe-sw" hidden><label for="fe-ss">Скільки сезонів</label><input class="sel" id="fe-ss" name="seasons" type="number" min="1" max="60" inputmode="numeric"></div>
+<div class="f"><label for="fe-w">Де дивився</label><select class="sel" id="fe-w" name="w"></select></div>
+<div class="f"><label for="fe-l">Мова</label><select class="sel" id="fe-l" name="lang"></select></div>
+<fieldset class="f w"><legend>Статус</legend><div class="ch" id="fe-st"></div></fieldset>
+<div class="f w" id="fe-dw"><label for="fe-d" id="fe-dl">Дата перегляду</label><input class="sel" id="fe-d" name="d" type="date"></div>
+<div class="f w" id="fe-drw" hidden><label for="fe-dd">Коли кинув</label><input class="sel" id="fe-dd" name="dd" type="date"></div>
+<div class="f w" id="fe-prw" hidden><label for="fe-pr">Де кинув</label><div class="rng"><input id="fe-pr" name="pr" type="range" min="5" max="95" step="5" value="40"><output id="fe-pro">40%</output></div></div>
+<div class="f w"><label for="fe-s">Оцінка</label><div class="rng"><input id="fe-s" name="s" type="range" min="1" max="10" step="0.1" value="8"><output id="fe-so">8.0</output></div></div>
+<fieldset class="f w"><legend>Теги</legend><div class="ch" id="fe-tg"></div></fieldset>
+<div class="f w"><label for="fe-r">Відгук</label><textarea class="sel" id="fe-r" name="r" rows="3" style="height:auto;padding:12px" placeholder="Що запам'яталось найбільше?"></textarea></div>
+<p class="err" id="fe-err" role="alert"></p>
+<div class="fa"><button class="btn gl" type="button" data-fa="close">Скасувати</button><button class="btn" type="submit" id="fe-ok">Внести в зал</button></div>
+</form></dialog>
+<input type="file" id="f-file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">
 <input type="file" id="file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
@@ -239,6 +301,7 @@ fieldset{border:0;margin:0;padding:0}
 <script src="vendor/supabase.min.js"></script>
 <script src="vendor/three.min.js"></script>
 <script src="app.js"></script>
+<script src="films.js"></script>
 
 </body>
 </html>

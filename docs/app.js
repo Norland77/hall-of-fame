@@ -29,6 +29,7 @@ const WORKER = String(CFG.WORKER_URL || '').replace(/\/+$/, '');
 const CONFIGURED = /^https:\/\/.+/.test(CFG.SUPABASE_URL || '') && !!CFG.SUPABASE_KEY && !/ТВІЙ|ВСТАВ/.test(CFG.SUPABASE_URL + CFG.SUPABASE_KEY);
 const SB_URL = String(CFG.SUPABASE_URL || '').trim().replace(/\/(rest|auth)\/v1\/?.*$/, '').replace(/\/+$/, '');
 const sb = CONFIGURED && window.supabase ? window.supabase.createClient(SB_URL, String(CFG.SUPABASE_KEY).trim()) : null;
+window.HOF_SB = sb;
 let games = [];
 let me = null;
 const isOwner = () => !!me && (!CFG.OWNER_ID || me.id === CFG.OWNER_ID);
@@ -552,5 +553,6 @@ async function init() {
   catch (e) { console.error(e); renderHero(); $('#out').innerHTML = '<p class="empty">Не вдалося завантажити дані. Перевір config.js і чи не призупинено проєкт у Supabase.</p>'; return; }
   renderAll(); stage.sync();
 }
+window.addEventListener('hallchange', (e) => { if (e.detail === 'games' && games.length) { renderHero(); stage.sync(); } });
 init();
 }
