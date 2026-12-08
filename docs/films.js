@@ -22,7 +22,17 @@ const CFG = window.HOF_CONFIG || {};
 const WORKER = String(CFG.WORKER_URL || '').replace(/\/+$/, '');
 const SB_URL = String(CFG.SUPABASE_URL || '').trim().replace(/\/(rest|auth)\/v1\/?.*$/, '').replace(/\/+$/, '');
 const sb = window.HOF_SB || (SB_URL && CFG.SUPABASE_KEY && window.supabase ? window.supabase.createClient(SB_URL, String(CFG.SUPABASE_KEY).trim()) : null);
-let me = null, films = [], loaded = false;
+let me = null, films = [], loaded = false, RT = {};
+const rt = (f) => (f.imdb && RT[f.imdb]) || null;
+const imdbN = (f) => (rt(f) && rt(f).imdb ? +rt(f).imdb : 0);
+const votesTxt = (v) => { const n = parseInt(String(v || '').replace(/\D/g, ''), 10); if (!n) return ''; return n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' млн голосів' : n >= 1000 ? Math.round(n / 1000) + ' тис. голосів' : n + ' голосів'; };
+async function loadRatings() {
+  const ids = [...new Set(films.map((f) => f.imdb).filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 40) {
+    try { Object.assign(RT, await api('/mratings?ids=' + ids.slice(i, i + 40).join(','))); } catch (e) { console.error(e); }
+  }
+  if (ids.length) { renderAll(); if ($('#f-sheet').open && cur) openSheet(cur.id); }
+}
 const isOwner = () => !!me && (!CFG.OWNER_ID || me.id === CFG.OWNER_ID);
 
 /* ---------- hall switch ---------- */
@@ -55,7 +65,7 @@ function norm(f) {
   f.min = f.kind === 'film' && f.dur ? f.dur * Math.max(1, f.n) : 0;
   return f;
 }
-const DOC = ['t', 'kind', 'year', 'dir', 'dur', 'seasons', 'genres', 'imdb', 'poster', 'customCover', 'hue', 'st', 'pr', 'dropD', 's', 'tags', 'r', 'pinned', 'views'];
+const DOC = ['plot', 't', 'kind', 'year', 'dir', 'dur', 'seasons', 'genres', 'imdb', 'poster', 'customCover', 'hue', 'st', 'pr', 'dropD', 's', 'tags', 'r', 'pinned', 'views'];
 const toDoc = (f) => Object.fromEntries(DOC.map((k) => [k, f[k] ?? null]));
 async function api(path, method = 'GET', body) {
   const headers = {};
@@ -77,6 +87,7 @@ async function load() {
   try { films = (await api('/films')).map(norm); }
   catch (e) { console.error(e); loaded = false; $('#f-out').innerHTML = '<p class="empty">Не вдалося завантажити фільми. Спробуй оновити сторінку.</p>'; return; }
   renderAll(); stage.sync();
+  loadRatings();
 }
 function fail(e) { console.error(e); toast('Не вдалося зберегти: ' + (e && e.message ? e.message : 'помилка мережі')); load(); }
 const ui = { st: 'done', kind: 'all', n: 'all', w: 'all', sort: 'score', view: 'grid', q: '', sel: 0 };
@@ -142,7 +153,7 @@ function renderHero() {
   $('#f-amb').style.backgroundImage = `url("${cover(f)}")`;
   $('#f-info').innerHTML = `<div class="kick"><b>Пантеон · ${ROM[ui.sel]}</b>${f.pinned ? 'закріплено вручну' : 'за оцінкою'}</div>
 <h1>${esc(f.t)}</h1>
-<div class="row">${ring(f.s)}<div class="row"><span class="pill">${ICON.re}${pl(Math.max(1, f.n))}</span><span class="pill">${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}</span>${f.dir ? `<span class="pill">${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}</span>` : ''}${size(f) ? `<span class="pill">${size(f)}</span>` : ''}</div></div>
+<div class="row">${ring(f.s)}<div class="row"><span class="pill">${ICON.re}${pl(Math.max(1, f.n))}</span><span class="pill">${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}</span>${f.dir ? `<span class="pill">${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}</span>` : ''}${size(f) ? `<span class="pill">${size(f)}</span>` : ''}${imdbN(f) ? `<span class="pill">IMDb ${rt(f).imdb}</span>` : ''}</div></div>
 ${f.r ? `<p class="lede">${esc(f.r)}</p>` : ''}
 <div class="row"><button class="btn" type="button" data-fopen="${f.id}">Відкрити картку</button>${isOwner() ? '<button class="btn gl" type="button" data-fa="add">Додати фільм</button>' : ''}</div>`;
   $('#f-dots').innerHTML = top.map((_, i) => `<i class="${i === ui.sel ? 'on' : ''}"></i>`).join('');
@@ -163,7 +174,7 @@ function filtered() {
   const q = ui.q.trim().toLowerCase();
   const nOk = (f) => ui.n === 'all' || (ui.n === '4' ? f.n >= 4 : f.n === +ui.n);
   const list = films.filter((f) => f.st === ui.st && (ui.kind === 'all' || f.kind === ui.kind) && (ui.st !== 'done' || nOk(f)) && (ui.w === 'all' || f.w === ui.w) && (!q || f.t.toLowerCase().includes(q) || (f.dir || '').toLowerCase().includes(q)));
-  const by = { score: (a, b) => b.s - a.s, date: (a, b) => b.d.localeCompare(a.d), views: (a, b) => b.n - a.n || b.s - a.s, year: (a, b) => (b.year || 0) - (a.year || 0), name: (a, b) => a.t.localeCompare(b.t, 'uk') };
+  const by = { score: (a, b) => b.s - a.s, date: (a, b) => b.d.localeCompare(a.d), views: (a, b) => b.n - a.n || b.s - a.s, imdb: (a, b) => imdbN(b) - imdbN(a) || b.s - a.s, year: (a, b) => (b.year || 0) - (a.year || 0), name: (a, b) => a.t.localeCompare(b.t, 'uk') };
   return list.sort(by[ui.sort]);
 }
 function renderList() {
@@ -177,7 +188,7 @@ ${f.st === 'drop' ? `<span class="prog" aria-hidden="true"><i style="width:${f.p
   } else {
     $('#f-out').innerHTML = `<div class="list">${list.map((f) => `<button type="button" class="li" data-fopen="${f.id}"><img src="${esc(cover(f))}" alt="">
 <span><span class="t">${esc(f.t)}</span><small>${esc([KIND[f.kind], f.year, f.dir].filter(Boolean).join(' · '))}</small></span>
-<span class="hide">${esc(f.w)}<small>${esc(f.lang)}</small></span>
+<span class="hide">${imdbN(f) ? `IMDb ${rt(f).imdb}` : esc(f.w)}<small>${imdbN(f) ? esc(f.w) : esc(f.lang)}</small></span>
 <span class="hide">${f.st === 'done' ? `${pl(Math.max(1, f.n))}<small>останній ${fmtD(f.d)}</small>` : `Кинув на ${f.pr}%<small>${fmtD(f.d)}</small>`}</span>
 <span class="s">${f.s.toFixed(1)}</span></button>`).join('')}</div>`;
   }
@@ -228,18 +239,32 @@ function openSheet(id) {
     ? [['Тривалість', f.dur ? hm(f.dur) : '—'], ['Разом у кріслі', f.min ? hm(f.min) : '—']]
     : [['Обсяг', sl(f.seasons)], ['Переглядів', f.n || '—']];
   facts.push(['Жанр', f.genres.length ? f.genres.join(', ') : '—'], ['Пантеон', rank >= 0 ? 'Місце ' + ROM[rank] : 'Ні']);
+  const o = rt(f) || {};
+  if (o.actors) facts.push(['У ролях', o.actors, 1]);
+  if (o.awards) facts.push(['Нагороди', o.awards, 1]);
+  if (o.box && f.kind === 'film') facts.push(['Касові збори (США)', o.box]);
+  const plot = f.plot || o.plot;
   $('#f-shin').innerHTML = `<div class="shhead"><span class="cv"><img src="${esc(cover(f))}" alt="Постер ${esc(f.t)}"></span>
 <div><h3>${esc(f.t)}</h3><div class="row" style="gap:8px">${ring(f.s, 'sm')}<span style="color:var(--mute);font-size:14px">${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}${f.dir ? `<br>${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}` : ''}</span></div></div></div>
+${rates(f)}
 ${f.st === 'done' ? `<div class="lvl">${medal(f.lv, 44)}<div><b>${esc(lv.n)}</b><span>${esc(lv.d)}</span></div></div>
 <div><p class="sec">${f.kind === 'series' ? 'Шлях до культового: перегляд зараховується, коли позначено всі сезони' : 'Шлях до культового: кожен повний перегляд — наступна медаль'}</p><div class="runb">${ladder(f)}</div></div>
 <div><p class="sec">Перегляди</p><div style="display:flex;flex-direction:column;gap:8px">${views.map(([v, vi]) => viewBlock(f, v, vi)).join('')}</div>
 ${own ? `<div class="mini" id="f-mini" style="margin-top:10px"><label class="vh" for="fm-w">Де дивився</label><select class="sel" id="fm-w">${WH.map((w) => `<option${w === f.w ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select><label class="vh" for="fm-l">Мова</label><select class="sel" id="fm-l">${LANG.map((l) => `<option${l === f.lang ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><label class="vh" for="fm-d">${f.kind === 'series' ? 'Перший сезон переглянуто' : 'Дата перегляду'}</label><input class="sel" id="fm-d" type="date" value="${today()}"><button class="btn sm" type="button" data-fa="vadd">${f.kind === 'series' ? 'Почати новий перегляд (S1 позначено)' : 'Додати перегляд'}</button></div>` : ''}</div>`
   : `<div class="lvl" style="display:block"><b>Кинув на ${f.pr}%</b><span>${fmtD(f.d)} · ${esc(f.w)}</span><div class="prog" style="margin-top:10px"><i style="width:${f.pr}%"></i></div></div>`}
-<div class="facts">${facts.map(([a, b]) => `<div><span>${a}</span><strong>${esc(b)}</strong></div>`).join('')}</div>
+${plot ? `<div><p class="sec">Про що</p><p class="plot">${esc(plot)}</p></div>` : ''}
+<div class="facts">${facts.map(([a, b, w]) => `<div${w ? ' class="wide"' : ''}><span>${a}</span><strong>${esc(b)}</strong></div>`).join('')}</div>
 ${f.tags.length ? `<div class="tags">${f.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
 ${f.r ? `<p class="quote">${esc(f.r)}</p>` : ''}
 ${own ? `<div class="acts"><button class="btn sm" type="button" data-fa="edit">Редагувати</button>${f.st === 'done' ? `<button class="btn sm gl" type="button" data-fa="view">+ Новий перегляд</button><button class="btn sm gl" type="button" data-fa="pin">${ICON.pin}${f.pinned ? 'Відкріпити з пантеону' : 'Закріпити в пантеоні'}</button>` : ''}<button class="btn sm gl" type="button" data-fa="cover">Свій постер</button>${f.customCover ? '<button class="btn sm gl" type="button" data-fa="uncover">Повернути автоматичний</button>' : ''}<button class="btn sm gl${armed === 'film' ? ' danger' : ''}" type="button" data-fa="del">${armed === 'film' ? 'Точно видалити?' : 'Видалити'}</button></div>` : ''}`;
   const d = $('#f-sheet'); if (!d.open) d.showModal();
+}
+function rates(f) {
+  const o = rt(f); if (!o || (!o.imdb && !o.meta && !o.rt)) return '';
+  const tile = (label, v, sub, c) => v ? `<div class="rate"><span><i style="background:${c}"></i>${label}</span><b>${esc(v)}</b><small>${esc(sub || '')}</small></div>` : '';
+  const d = o.imdb ? Math.round((f.s - +o.imdb) * 10) / 10 : null;
+  const cmp = d === null ? '' : Math.abs(d) < .3 ? `Твоя оцінка <b>${f.s.toFixed(1)}</b> майже збігається з IMDb` : `Твоя оцінка <b>${f.s.toFixed(1)}</b> — на ${Math.abs(d).toFixed(1).replace('.', ',')} ${d > 0 ? 'вища' : 'нижча'}, ніж на IMDb`;
+  return `<div class="rates">${tile('IMDb', o.imdb, votesTxt(o.votes), '#F5C518')}${tile('Metascore', o.meta, 'критики', '#66CC33')}${tile('Rotten Tomatoes', o.rt, 'критики', '#FA320A')}</div>${cmp ? `<p class="delta">${cmp}</p>` : ''}`;
 }
 function afterChange(f, msg, ic) { norm(f); renderAll(); stage.sync(); openSheet(f.id); if (msg) toast(msg, ic || ''); }
 
@@ -286,7 +311,7 @@ async function pick(x) {
   try {
     const d = await api('/mdetail?id=' + encodeURIComponent(x.id));
     if (!picked || picked.imdb !== x.id) return;
-    Object.assign(picked, { dir: d.dir || null, dur: d.dur || null, genres: d.genres || [], seasons: d.seasons || null });
+    Object.assign(picked, { plot: d.plot || null, dir: d.dir || null, dur: d.dur || null, genres: d.genres || [], seasons: d.seasons || null });
     if (d.uk && F.t.value === x.name) { F.t.value = d.uk; picked.name = d.uk; }
     if (d.seasons && x.kind === 'series') F.seasons.value = d.seasons;
     renderPick();
@@ -294,7 +319,7 @@ async function pick(x) {
 }
 function openEd(f) {
   editing = f || null; F.reset(); $('#fe-sug').hidden = true; $('#fe-err').textContent = '';
-  picked = f && f.imdb ? { imdb: f.imdb, name: f.t, year: f.year, kind: f.kind, poster: f.poster, dir: f.dir, dur: f.dur, genres: f.genres, seasons: f.seasons } : null; renderPick();
+  picked = f && f.imdb ? { plot: f.plot, imdb: f.imdb, name: f.t, year: f.year, kind: f.kind, poster: f.poster, dir: f.dir, dur: f.dur, genres: f.genres, seasons: f.seasons } : null; renderPick();
   $('#fe-h').textContent = f ? 'Редагувати' : 'Додати фільм чи серіал'; $('#fe-ok').textContent = f ? 'Зберегти' : 'Внести в зал';
   const v = f || { t: '', kind: 'film', st: 'done', s: 8, tags: [], r: '', pr: 40, dropD: today(), seasons: 1, w: 'Netflix', lang: 'Дубляж' };
   const last = f ? f.views[f.views.length - 1] : null;
@@ -311,7 +336,7 @@ F.addEventListener('submit', async (e) => {
   const kind = F.kind.value, st = F.st.value, seasons = Math.max(1, Math.min(60, parseInt(F.seasons.value, 10) || 1));
   const year = parseInt(F.year.value, 10);
   let hue = 0; for (const ch of t) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
-  const data = { t, kind, st, s: +F.s.value, r: F.r.value.trim(), year: year > 1870 && year < 2100 ? year : null, seasons: kind === 'series' ? seasons : null, pr: +F.pr.value, dropD: st === 'drop' ? (F.dd.value || today()) : null, tags: [...F.querySelectorAll('[name=tags]:checked')].map((c) => c.value), imdb: picked ? picked.imdb : null, poster: picked ? picked.poster : null, dir: picked ? picked.dir || null : null, dur: picked ? picked.dur || null : null, genres: picked ? picked.genres || [] : [] };
+  const data = { plot: picked ? picked.plot || null : null, t, kind, st, s: +F.s.value, r: F.r.value.trim(), year: year > 1870 && year < 2100 ? year : null, seasons: kind === 'series' ? seasons : null, pr: +F.pr.value, dropD: st === 'drop' ? (F.dd.value || today()) : null, tags: [...F.querySelectorAll('[name=tags]:checked')].map((c) => c.value), imdb: picked ? picked.imdb : null, poster: picked ? picked.poster : null, dir: picked ? picked.dir || null : null, dur: picked ? picked.dur || null : null, genres: picked ? picked.genres || [] : [] };
   const btn = $('#fe-ok'); btn.disabled = true; $('#fe-err').textContent = '';
   const before = pantheon().map((x) => x.id).join(), wasEditing = !!editing, date = F.d.value || today();
   const snap = editing ? JSON.stringify(toDoc(editing)) : null;
@@ -339,6 +364,7 @@ F.addEventListener('submit', async (e) => {
   renderAll(); stage.sync();
   if (wasEditing) openSheet(f.id);
   toast(inP ? `${f.t} — у пантеоні, місце ${ROM[after.indexOf(f)]}` : wasEditing ? 'Зміни збережено' : f.st === 'drop' ? `${f.t} — у закинутих` : `${f.t} внесено в зал`, inP ? medal('full', 22) : '');
+  if (f.imdb && !RT[f.imdb]) loadRatings();
   if (!wasEditing) { const el = document.querySelector(`[data-fopen="${f.id}"].card, [data-fopen="${f.id}"].li`); if (el) { el.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'center' }); el.focus({ preventScroll: true }); } }
 });
 

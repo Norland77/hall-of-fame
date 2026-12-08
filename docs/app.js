@@ -31,6 +31,17 @@ const SB_URL = String(CFG.SUPABASE_URL || '').trim().replace(/\/(rest|auth)\/v1\
 const sb = CONFIGURED && window.supabase ? window.supabase.createClient(SB_URL, String(CFG.SUPABASE_KEY).trim()) : null;
 window.HOF_SB = sb;
 let games = [];
+let GI = {};
+const GENRE = { 'Role-playing (RPG)': 'RPG', 'Turn-based strategy (TBS)': 'покрокова стратегія', 'Real Time Strategy (RTS)': 'стратегія в реальному часі', Adventure: 'пригоди', Shooter: 'шутер', Platform: 'платформер', Puzzle: 'головоломка', Racing: 'перегони', Simulator: 'симулятор', Strategy: 'стратегія', Fighting: 'файтинг', Indie: 'інді', "Hack and slash/Beat 'em up": 'слешер', Sport: 'спорт', Arcade: 'аркада', Music: 'музична', Tactical: 'тактика', 'Visual Novel': 'візуальна новела', 'Card & Board Game': 'карткова', 'Point-and-click': 'квест', 'Quiz/Trivia': 'вікторина', Pinball: 'пінбол' };
+const gi = (g) => (g.igdbId && GI[g.igdbId]) || null;
+const hrs = (x) => (x < 10 ? String(x).replace('.', ',') : Math.round(x)) + ' год';
+const kN = (n) => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace('.', ',') + ' тис.' : String(n));
+const diffTxt = (mine, other, who) => { const d = Math.round((mine - other) * 10) / 10; return Math.abs(d) < .3 ? `Твоя оцінка <b>${mine.toFixed(1)}</b> майже збігається з ${who}` : `Твоя оцінка <b>${mine.toFixed(1)}</b> — на ${Math.abs(d).toFixed(1).replace('.', ',')} ${d > 0 ? 'вища' : 'нижча'}, ніж ${who}`; };
+async function loadInfo() {
+  const ids = [...new Set(games.map((g) => g.igdbId).filter(Boolean))];
+  if (!ids.length || !WORKER) return;
+  try { const r = await fetch(`${WORKER}/ginfo?ids=${ids.join(',')}`); if (r.ok) { GI = await r.json(); renderAll(); if ($('#sheet').open && cur) openSheet(cur.id); } } catch (e) { console.error(e); }
+}
 let me = null;
 const isOwner = () => !!me && (!CFG.OWNER_ID || me.id === CFG.OWNER_ID);
 const runFromDb = (r) => ({ id: r.id, p: r.platform, h: r.hours, ms: { story: r.story_at, dlc: r.dlc_at, full: r.full_at } });
@@ -153,7 +164,7 @@ function renderHero() {
   const lv = g.lv && LV[g.lv];
   $('#info').innerHTML = `<div class="kick"><b>Пантеон · ${ROM[ui.sel]}</b>${g.pinned ? 'закріплено вручну' : 'за оцінкою'}</div>
 <h1>${esc(g.t)}</h1>
-<div class="row">${ring(g.s)}<div class="row"><span class="pill">${medal(g.lv, 18)}${lv ? esc(lv.n) : ''}</span><span class="pill">${esc(g.p)}</span><span class="pill">${g.h} год</span>${g.diff === 'max' || g.diff === 'hard' ? `<span class="pill">${DF[g.diff]} складність</span>` : ''}</div></div>
+<div class="row">${ring(g.s)}<div class="row"><span class="pill">${medal(g.lv, 18)}${lv ? esc(lv.n) : ''}</span><span class="pill">${esc(g.p)}</span>${gi(g) && gi(g).critics ? `<span class="pill">Критики ${gi(g).critics}</span>` : ''}<span class="pill">${g.h} год</span>${g.diff === 'max' || g.diff === 'hard' ? `<span class="pill">${DF[g.diff]} складність</span>` : ''}</div></div>
 ${g.r ? `<p class="lede">${esc(g.r)}</p>` : ''}
 <div class="row"><button class="btn" type="button" data-open="${g.id}">Відкрити картку</button>${isOwner() ? '<button class="btn gl" type="button" data-act="add">Додати гру</button>' : ''}</div>`;
   $('#dots').innerHTML = top.map((_, i) => `<i class="${i === ui.sel ? 'on' : ''}"></i>`).join('');
@@ -172,7 +183,7 @@ function renderBar() {
 function filtered() {
   const q = ui.q.trim().toLowerCase();
   const list = games.filter((g) => g.st === ui.st && (ui.st !== 'done' || ui.lv === 'all' || g.lv === ui.lv) && (ui.plat === 'all' || g.p === ui.plat) && (!q || g.t.toLowerCase().includes(q)));
-  const by = { score: (a, b) => b.s - a.s, date: (a, b) => b.d.localeCompare(a.d), hours: (a, b) => b.h - a.h, name: (a, b) => a.t.localeCompare(b.t, 'uk') };
+  const by = { score: (a, b) => b.s - a.s, date: (a, b) => b.d.localeCompare(a.d), hours: (a, b) => b.h - a.h, critics: (a, b) => ((gi(b) || {}).critics || 0) - ((gi(a) || {}).critics || 0) || b.s - a.s, name: (a, b) => a.t.localeCompare(b.t, 'uk') };
   return list.sort(by[ui.sort]);
 }
 function renderList() {
@@ -218,18 +229,33 @@ function openSheet(id) {
   const runs = g.runs.map((r, ri) => [r, ri]).reverse();
   $('#shin').innerHTML = `<div class="shhead"><span class="cv" id="shcv"><img src="${esc(cover(g))}" alt="Обкладинка ${esc(g.t)}"></span>
 <div><h3>${esc(g.t)}</h3><div class="row" style="gap:8px">${ring(g.s, 'sm')}<span style="color:var(--mute);font-size:14px">${esc(g.p)}${g.year ? ' · ' + g.year : ''}<br>${g.st === 'done' ? 'Останній етап' : 'Закинуто'} ${fmtD(g.d)}</span></div></div></div>
+${rates(g)}
 ${g.st === 'done' ? `<div class="lvl">${medal(g.lv, 44)}<div><b>${esc(lv.n)}</b><span>${esc(lv.d)}</span></div></div>` : `<div class="lvl" style="display:block"><b>Кинув на ${g.pr}%</b><span>${g.h} год награно</span><div class="prog" style="margin-top:10px"><i style="width:${g.pr}%"></i></div></div>`}
 ${g.st === 'done' ? `<div><p class="sec">${own ? 'Етапи — познач, коли пройшов сюжет, DLC і добив на 100%' : 'Етапи проходження'}</p><div style="display:flex;flex-direction:column;gap:10px">${runs.map(([r, ri]) => runBlock(g, r, ri)).join('')}</div>
 ${own ? `<div class="mini" id="mini" style="margin-top:10px"><label class="vh" for="m-p">Платформа</label><select class="sel" id="m-p">${PLATS.map((p) => `<option${p === g.p ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select><label class="vh" for="m-h">Годин</label><input class="sel" id="m-h" type="number" min="0" placeholder="Годин" inputmode="numeric"><label class="vh" for="m-d">Сюжет пройдено</label><input class="sel" id="m-d" type="date" value="${today()}"><button class="btn sm" type="button" data-act="saverun">Додати нове проходження</button></div>` : ''}</div>` : ''}
+${ttbBlock(g)}
 <div class="facts"><div><span>Час усього</span><strong>${g.h} год</strong></div><div><span>Складність</span><strong>${DF[g.diff]}</strong></div>
 <div><span>Досягнення</span><strong>${g.ach ? `${g.ach[0]} / ${g.ach[1]}` : '—'}</strong>${g.ach ? `<div class="prog" style="margin-top:8px"><i style="width:${achP}%"></i></div>` : ''}</div>
-<div><span>Пантеон</span><strong>${rank >= 0 ? 'Місце ' + ROM[rank] : 'Ні'}</strong></div></div>
+<div><span>Пантеон</span><strong>${rank >= 0 ? 'Місце ' + ROM[rank] : 'Ні'}</strong></div>${gi(g) && gi(g).dev.length ? `<div><span>Розробник</span><strong>${esc(gi(g).dev.join(', '))}</strong></div>` : ''}${gi(g) && gi(g).genres.length ? `<div><span>Жанр</span><strong>${esc(gi(g).genres.map((x) => GENRE[x] || x).join(', '))}</strong></div>` : ''}</div>
 ${g.tags.length ? `<div class="tags">${g.tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
 ${g.r ? `<p class="quote">${esc(g.r)}</p>` : ''}
 ${own ? `<div class="acts"><button class="btn sm" type="button" data-act="edit">Редагувати</button>${g.st === 'done' ? `<button class="btn sm gl" type="button" data-act="pin">${icon.pin}${g.pinned ? 'Відкріпити з пантеону' : 'Закріпити в пантеоні'}</button><button class="btn sm gl" type="button" data-act="run">+ Нове проходження</button>` : ''}<button class="btn sm gl" type="button" data-act="cover">Своя обкладинка</button>${g.customCover ? '<button class="btn sm gl" type="button" data-act="uncover">Повернути автоматичну</button>' : ''}<button class="btn sm gl${armed === 'game' ? ' danger' : ''}" type="button" data-act="delgame">${armed === 'game' ? 'Точно видалити гру?' : 'Видалити гру'}</button></div>` : ''}`;
   const d = $('#sheet'); if (!d.open) d.showModal();
   const cv = $('#shcv');
   if (!RM) { cv.onpointermove = (e) => { const r = cv.getBoundingClientRect(); const px = (e.clientX - r.left) / r.width - .5, py = (e.clientY - r.top) / r.height - .5; cv.style.setProperty('--ry', px * 22 + 'deg'); cv.style.setProperty('--rx', -py * 16 + 'deg'); cv.style.setProperty('--gx', (px + .5) * 100 + '%'); cv.style.setProperty('--gy', (py + .5) * 100 + '%'); }; cv.onpointerleave = () => { cv.style.removeProperty('--rx'); cv.style.removeProperty('--ry'); }; }
+}
+function rates(g) {
+  const x = gi(g); if (!x || (!x.critics && !x.users)) return '';
+  const tile = (label, v, n, c, what) => v ? `<div class="rate"><span><i style="background:${c}"></i>${label}</span><b>${v}</b><small>${n ? kN(n) + ' ' + what : ''}</small></div>` : '';
+  const cmp = x.critics ? diffTxt(g.s, x.critics / 10, 'у критиків') : diffTxt(g.s, x.users / 10, 'у гравців');
+  return `<div class="rates">${tile('Критики', x.critics, x.criticsN, '#F4CB5C', 'рецензій')}${tile('Гравці', x.users, x.usersN, '#7DD3FC', 'оцінок')}</div><p class="delta">${cmp}</p>`;
+}
+function ttbBlock(g) {
+  const t = gi(g) && gi(g).ttb; if (!t || !(t.story || t.dlc || t.full)) return '';
+  const cell = (l, v) => `<div><span>${l}</span><b>${v ? hrs(v) : '—'}</b></div>`;
+  const ref = t.full && g.lv === 'full' ? t.full : t.dlc && g.lv === 'dlc' ? t.dlc : t.story || t.dlc;
+  const cmp = ref && g.h ? ` Ти награв <b>${g.h} год</b>${g.h > ref * 1.15 ? ', більше за середнє' : g.h < ref * .85 ? ', швидше за середнє' : ', приблизно як усі'}.` : '';
+  return `<div><p class="sec">Середній час проходження${t.n ? ` · ${t.n} гравців в IGDB` : ''}</p><div class="ttb" style="margin-top:0">${cell('Сюжет', t.story)}${cell('Сюжет і доп.', t.dlc)}${cell('100%', t.full)}</div>${cmp ? `<p class="delta" style="margin-top:8px">${cmp.trim()}</p>` : ''}</div>`;
 }
 function afterChange(g, msg, ic) { norm(g); renderAll(); stage.sync(); openSheet(g.id); if (msg) toast(msg, ic || ''); }
 
@@ -330,6 +356,7 @@ F.addEventListener('submit', async (e) => {
   renderAll(); stage.sync();
   if (wasEditing) openSheet(g.id);
   toast(inP ? `${g.t} — у пантеоні, місце ${ROM[after.indexOf(g)]}` : wasEditing ? 'Зміни збережено' : g.st === 'drop' ? `${g.t} — у закинутих` : `${g.t} внесено в зал`, inP ? medal('full', 22) : '');
+  if (g.igdbId && !GI[g.igdbId]) loadInfo();
   if (!wasEditing) { const el = document.querySelector(`[data-open="${g.id}"].card, [data-open="${g.id}"].li`); if (el) { el.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'center' }); el.focus({ preventScroll: true }); } }
 });
 
@@ -552,6 +579,7 @@ async function init() {
   try { await loadGames(); }
   catch (e) { console.error(e); renderHero(); $('#out').innerHTML = '<p class="empty">Не вдалося завантажити дані. Перевір config.js і чи не призупинено проєкт у Supabase.</p>'; return; }
   renderAll(); stage.sync();
+  loadInfo();
 }
 window.addEventListener('hallchange', (e) => { if (e.detail === 'games' && games.length) { renderHero(); stage.sync(); } });
 init();

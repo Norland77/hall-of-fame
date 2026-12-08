@@ -3,6 +3,8 @@
 //   GET /img/<image_id>   → обкладинка з IGDB з CORS-заголовками (для сторінки і 3D-сцени)
 //   GET /msearch?q=назва  → пошук фільму чи серіалу (IMDb suggestions, без ключа)
 //   GET /mdetail?id=tt…   → українська назва, режисер, тривалість, жанри (Wikidata), сезони (TVmaze)
+//   GET /mratings?ids=tt… → IMDb, Metascore, Rotten Tomatoes, нагороди (OMDb, кеш на добу)
+//   GET /ginfo?ids=1,2    → ігри з IGDB: оцінка критиків і гравців, розробник, жанри, час проходження
 //   GET /films            → усі фільми (публічно, Cloudflare D1)
 //   POST /films, PUT|DELETE /films/<id> → лише власник (перевірка токена Supabase)
 //   cron (раз на день)    → легкий запит до Supabase, щоб безкоштовний проєкт не призупинявся
@@ -22,6 +24,8 @@ export default {
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
       if (url.pathname === '/msearch') return await msearch(url, ctx, cors);
       if (url.pathname === '/mdetail') return await mdetail(url, ctx, cors);
+      if (url.pathname === '/mratings') return await mratings(url, env, ctx, cors);
+      if (url.pathname === '/ginfo') return await ginfo(url, env, ctx, cors);
       if (url.pathname === '/search') return await search(url, env, ctx, cors);
       if (url.pathname.startsWith('/img/')) return await image(url.pathname.slice(5), ctx);
       if (url.pathname === '/') return json({ ok: true }, 200, cors);
@@ -80,16 +84,7 @@ async function search(url, env, ctx, cors) {
   const cached = await caches.default.match(cacheKey);
   if (cached) return json(await cached.json(), 200, cors);
 
-  const token = await twitchToken(env, ctx);
-  const res = await fetch('https://api.igdb.com/v4/games', {
-    method: 'POST',
-    headers: { 'Client-ID': env.TWITCH_CLIENT_ID, Authorization: `Bearer ${token}`, 'Content-Type': 'text/plain' },
-    body: `search "${q}"; fields name,first_release_date,cover.image_id,platforms.abbreviation,platforms.name; limit 8;`,
-  });
-  if (res.status === 401) { memToken = null; await caches.default.delete(TOKEN_CACHE_KEY); }
-  if (!res.ok) throw new Error('igdb ' + res.status);
-
-  const out = (await res.json()).map((g) => ({
+  const out = (await igdb(env, ctx, 'games', `search "${q}"; fields name,first_release_date,cover.image_id,platforms.abbreviation,platforms.name; limit 8;`)).map((g) => ({
     id: g.id,
     name: g.name,
     year: g.first_release_date ? new Date(g.first_release_date * 1000).getUTCFullYear() : null,
@@ -153,8 +148,8 @@ async function msearch(url, ctx, cors) {
 async function mdetail(url, ctx, cors) {
   const id = url.searchParams.get('id') || '';
   if (!/^tt\d{4,10}$/.test(id)) return json({ error: 'bad id' }, 400, cors);
-  const out = await cached('mdetail2?id=' + id, 604800, ctx, async () => {
-    const sparql = `SELECT ?uk ?en ?dur (GROUP_CONCAT(DISTINCT ?dl;separator=", ") AS ?dirs) (GROUP_CONCAT(DISTINCT ?cl;separator=", ") AS ?creators) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?genres) WHERE { ?item wdt:P345 "${id}". OPTIONAL{?item rdfs:label ?uk FILTER(lang(?uk)="uk")} OPTIONAL{?item rdfs:label ?en FILTER(lang(?en)="en")} OPTIONAL{?item wdt:P2047 ?dur} OPTIONAL{?item wdt:P57 ?d. ?d rdfs:label ?dl FILTER(lang(?dl)="uk")} OPTIONAL{?item wdt:P170 ?c. ?c rdfs:label ?cl FILTER(lang(?cl)="uk")} OPTIONAL{?item wdt:P136 ?g. ?g rdfs:label ?gl FILTER(lang(?gl)="uk")} } GROUP BY ?uk ?en ?dur LIMIT 1`;
+  const out = await cached('mdetail5?id=' + id, 604800, ctx, async () => {
+    const sparql = `SELECT ?uk ?en ?dur ?wiki (GROUP_CONCAT(DISTINCT ?dl;separator=", ") AS ?dirs) (GROUP_CONCAT(DISTINCT ?cl;separator=", ") AS ?creators) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?genres) WHERE { ?item wdt:P345 "${id}". OPTIONAL{?item rdfs:label ?uk FILTER(lang(?uk)="uk")} OPTIONAL{?item rdfs:label ?en FILTER(lang(?en)="en")} OPTIONAL{?item wdt:P2047 ?dur} OPTIONAL{?item wdt:P57 ?d. ?d rdfs:label ?dl FILTER(lang(?dl)="uk")} OPTIONAL{?item wdt:P170 ?c. ?c rdfs:label ?cl FILTER(lang(?cl)="uk")} OPTIONAL{?item wdt:P136 ?g. ?g rdfs:label ?gl FILTER(lang(?gl)="uk")} OPTIONAL{?art schema:about ?item; schema:isPartOf <https://uk.wikipedia.org/>; schema:name ?wiki} } GROUP BY ?uk ?en ?dur ?wiki LIMIT 1`;
     const [wd, tv] = await Promise.all([
       wikidata(sparql).then((x) => (x && !x.err ? x : wikidata(sparql))),
       fetch(`https://api.tvmaze.com/lookup/shows?imdb=${id}`, { redirect: 'follow' }).then(async (r) => {
@@ -169,7 +164,12 @@ async function mdetail(url, ctx, cors) {
     const v = (k) => (b[k] && b[k].value) || null;
     const genres = (v('genres') || '').split('|').filter(Boolean).map((g) => g.replace(/\s*фільм$/i, '').replace(/^фільм[- ]/i, '')).filter((g) => g.length < 30).slice(0, 2);
     const names = (v('creators') || v('dirs') || '').split(', ').filter(Boolean);
-    const res = { uk: v('uk'), en: v('en'), dur: v('dur') ? Math.round(+v('dur')) : null, dir: names.length > 3 ? null : names.join(', ') || null, genres, seasons: tv ? tv.seasons : null, epMin: tv ? tv.runtime : null };
+    let plot = null;
+    if (v('wiki')) {
+      const w = await fetch('https://uk.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(v('wiki').replace(/ /g, '_')), { headers: { 'User-Agent': 'HallOfFamePersonal/1.0 (https://norland77.github.io/hall-of-fame/)' } }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      if (w && w.extract) plot = w.extract.length > 700 ? w.extract.slice(0, w.extract.lastIndexOf('. ', 700) + 1 || 700) : w.extract;
+    }
+    const res = { plot, uk: v('uk'), en: v('en'), dur: v('dur') ? Math.round(+v('dur')) : null, dir: names.length > 3 ? null : names.join(', ') || null, genres, seasons: tv ? tv.seasons : null, epMin: tv ? tv.runtime : null };
     if (partial) { const e = new Error('partial'); e.partial = res; throw e; }
     return res;
   }).catch((e) => { if (e.partial) return e.partial; throw e; });
@@ -230,4 +230,63 @@ async function films(request, url, env, cors) {
     return json({ ok: true }, 200, cors);
   }
   return json({ error: 'method not allowed' }, 405, cors);
+}
+
+async function igdb(env, ctx, endpoint, body) {
+  const token = await twitchToken(env, ctx);
+  const res = await fetch('https://api.igdb.com/v4/' + endpoint, {
+    method: 'POST',
+    headers: { 'Client-ID': env.TWITCH_CLIENT_ID, Authorization: `Bearer ${token}`, 'Content-Type': 'text/plain' },
+    body,
+  });
+  if (res.status === 401) { memToken = null; await caches.default.delete(TOKEN_CACHE_KEY); }
+  if (!res.ok) throw new Error('igdb ' + endpoint + ' ' + res.status);
+  return res.json();
+}
+
+/* ---------- Оцінки фільмів (OMDb) ---------- */
+const num = (x) => (x && x !== 'N/A' ? x : null);
+async function omdb(id, env, ctx) {
+  return cached('omdb?id=' + id, 86400, ctx, async () => {
+    const r = await fetch(`https://www.omdbapi.com/?i=${id}&apikey=${encodeURIComponent(env.OMDB_KEY)}`);
+    const d = await r.json();
+    if (d.Response !== 'True') throw new Error('omdb ' + (d.Error || r.status));
+    const rt = (d.Ratings || []).find((x) => x.Source === 'Rotten Tomatoes');
+    return { imdb: num(d.imdbRating), votes: num(d.imdbVotes), meta: num(d.Metascore), rt: rt ? rt.Value : null, awards: num(d.Awards), box: num(d.BoxOffice), actors: num(d.Actors), plot: num(d.Plot), writer: num(d.Writer), country: num(d.Country) };
+  });
+}
+async function mratings(url, env, ctx, cors) {
+  if (!env.OMDB_KEY) return json({}, 200, cors);
+  const ids = [...new Set((url.searchParams.get('ids') || '').split(',').filter((x) => /^tt\d{4,10}$/.test(x)))].slice(0, 40);
+  const out = {};
+  await Promise.all(ids.map(async (id) => { try { out[id] = await omdb(id, env, ctx); } catch (e) { /* немає даних */ } }));
+  return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
+}
+
+/* ---------- Додаткова інформація про ігри (IGDB) ---------- */
+async function ginfo(url, env, ctx, cors) {
+  const ids = [...new Set((url.searchParams.get('ids') || '').split(',').map((x) => parseInt(x, 10)).filter((x) => x > 0))].sort((a, b) => a - b).slice(0, 400);
+  if (!ids.length) return json({}, 200, cors);
+  const out = await cached('ginfo?ids=' + ids.join(','), 86400, ctx, async () => {
+    const list = ids.join(',');
+    const [games, ttb] = await Promise.all([
+      igdb(env, ctx, 'games', `fields aggregated_rating,aggregated_rating_count,rating,rating_count,genres.name,involved_companies.developer,involved_companies.company.name; where id = (${list}); limit 500;`),
+      igdb(env, ctx, 'game_time_to_beats', `fields game_id,hastily,normally,completely,count; where game_id = (${list}); limit 500;`).catch(() => []),
+    ]);
+    const res = {};
+    const h = (sec) => (sec ? Math.round(sec / 360) / 10 : null);
+    for (const g of games) {
+      res[g.id] = {
+        critics: g.aggregated_rating ? Math.round(g.aggregated_rating) : null,
+        criticsN: g.aggregated_rating_count || 0,
+        users: g.rating ? Math.round(g.rating) : null,
+        usersN: g.rating_count || 0,
+        genres: (g.genres || []).map((x) => x.name).slice(0, 3),
+        dev: (g.involved_companies || []).filter((x) => x.developer && x.company).map((x) => x.company.name).slice(0, 2),
+      };
+    }
+    for (const t of ttb) if (res[t.game_id]) res[t.game_id].ttb = { story: h(t.hastily), dlc: h(t.normally), full: h(t.completely), n: t.count || 0 };
+    return res;
+  });
+  return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
 }
