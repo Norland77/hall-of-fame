@@ -187,6 +187,26 @@ span.sc{cursor:default}
 .ttb div{padding:10px 12px;border-radius:12px;background:var(--s1);border:1px solid var(--ln)}
 .ttb span{display:block;font-size:12px;color:var(--mute)}.ttb b{font-weight:800}
 .facts .wide{grid-column:1/-1}
+.colsh{display:flex;align-items:center;gap:12px;margin-bottom:14px}.colsh h2{margin:0 auto 0 0;font-size:22px;font-weight:800;letter-spacing:-.02em}
+.colrow{display:flex;gap:12px;overflow-x:auto;padding:2px 2px 10px;margin-bottom:22px;scroll-snap-type:x proximity}
+.ctile{flex:0 0 190px;display:flex;flex-direction:column;gap:4px;padding:12px;border-radius:16px;border:1px solid var(--ln);background:linear-gradient(160deg,hsl(var(--ch) 45% 22% / .6),var(--s1) 70%);text-align:start;cursor:pointer;scroll-snap-align:start;transition:border-color .2s,transform .2s}
+.ctile:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.2)}
+.ctile.on{border-color:hsl(var(--ch) 70% 65%);box-shadow:0 0 0 1px hsl(var(--ch) 70% 65%)}
+.cstack{display:flex;height:84px;margin-bottom:6px}
+.cstack img{width:56px;height:84px;object-fit:cover;border-radius:6px;margin-right:-16px;border:1px solid rgba(255,255,255,.12);box-shadow:0 6px 16px rgba(0,0,0,.5)}
+.cstack img:nth-child(2){transform:rotate(4deg) translateY(2px)}.cstack img:nth-child(3){transform:rotate(8deg) translateY(5px)}
+.cstack i{width:56px;height:84px;border-radius:6px;border:1px dashed rgba(255,255,255,.2)}
+.ctile b{font-weight:700;line-height:1.25}.ctile small{color:var(--mute);font-size:13px}
+.colbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:-6px 0 22px;padding:10px 12px 10px 16px;border-radius:14px;background:var(--s1);border:1px solid var(--ln);color:var(--mute);font-size:14px}
+.colbar span{margin-right:auto}.colbar b{color:var(--ink)}
+.cchips{display:flex;flex-wrap:wrap;gap:6px}
+.cchip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--ln);background:var(--s2);font-weight:600;font-size:13px;cursor:pointer;color:var(--ink)}
+.cchip small{color:var(--mute);font-weight:500}
+.cchip.off{background:transparent;color:var(--mute);border-style:dashed}.cchip.rm{text-decoration:line-through}
+.cprev{display:flex;flex-direction:column;gap:6px;max-height:240px;overflow:auto}
+.cprev div{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:8px 12px;border-radius:10px;background:var(--s1)}
+.cprev div.rm span{text-decoration:line-through;color:var(--mute)}.cprev small{color:var(--mute);text-align:right}
+.tagadd{display:flex;gap:8px;margin-top:8px}.tagadd .sel{flex:1}
 .plot{margin:0;color:#D4D4D8;font-size:15px;line-height:1.6}
 @media (max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr);min-height:0}.stage{height:420px;order:-1}.srch{display:none}.li{grid-template-columns:52px minmax(0,1fr) 56px}.li .hide{display:none}}
 @media (max-width:560px){.msrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.msrow .ck.small{grid-column:1/-1}form.ed{grid-template-columns:minmax(0,1fr);padding:20px}.shhead{grid-template-columns:110px minmax(0,1fr)}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 14px}.bar h2{width:100%}.mini{grid-template-columns:minmax(0,1fr)}}
@@ -243,12 +263,14 @@ span.sc{cursor:default}
 </div>
 </section>
 <section class="col wrap" id="f-collection">
+<div id="f-cols"></div>
 <div class="bar">
 <h2>Колекція</h2>
 <div class="seg" role="group" aria-label="Статус" id="f-segS"></div>
 <div class="seg" role="group" aria-label="Тип" id="f-segK"></div>
 <label for="f-n" class="vh">Кількість переглядів</label><select class="sel" id="f-n"><option value="all">Будь-яка кількість переглядів</option><option value="1">1 раз</option><option value="2">2 рази</option><option value="3">3 рази</option><option value="4">4 і більше</option></select>
 <label for="f-w" class="vh">Де дивився</label><select class="sel" id="f-w"></select>
+<label for="f-tag" class="vh">Тег</label><select class="sel" id="f-tag" hidden></select>
 <label for="f-sort" class="vh">Сортування</label><select class="sel" id="f-sort"><option value="score">За оцінкою</option><option value="date">Нещодавні</option><option value="views">За переглядами</option><option value="imdb">За оцінкою IMDb</option><option value="year">За роком виходу</option><option value="name">За назвою</option></select>
 <div class="seg" role="group" aria-label="Вигляд" id="f-segV"></div>
 </div>
@@ -300,10 +322,23 @@ span.sc{cursor:default}
 <div class="f w" id="fe-drw" hidden><label for="fe-dd">Коли кинув</label><input class="sel" id="fe-dd" name="dd" type="date"></div>
 <div class="f w" id="fe-prw" hidden><label for="fe-pr">Де кинув</label><div class="rng"><input id="fe-pr" name="pr" type="range" min="5" max="95" step="5" value="40"><output id="fe-pro">40%</output></div></div>
 <div class="f w"><label for="fe-s">Оцінка</label><div class="rng"><input id="fe-s" name="s" type="range" min="1" max="10" step="0.1" value="8"><output id="fe-so">8.0</output></div></div>
-<fieldset class="f w"><legend>Теги</legend><div class="ch" id="fe-tg"></div></fieldset>
+<fieldset class="f w"><legend>Теги</legend><div class="ch" id="fe-tg"></div><div class="tagadd"><label for="fe-tag" class="vh">Свій тег</label><input class="sel" id="fe-tag" maxlength="30" placeholder="Свій тег, наприклад «з друзями»" autocomplete="off"><button class="btn gl" type="button" id="fe-tagb" data-fa="tagadd">Додати</button></div></fieldset>
 <div class="f w"><label for="fe-r">Відгук</label><textarea class="sel" id="fe-r" name="r" rows="3" style="height:auto;padding:12px" placeholder="Що запам'яталось найбільше?"></textarea></div>
 <p class="err" id="fe-err" role="alert"></p>
 <div class="fa"><button class="btn gl" type="button" data-fa="close">Скасувати</button><button class="btn" type="submit" id="fe-ok">Внести в зал</button></div>
+</form></dialog>
+<dialog class="dlg" id="f-cold"><form class="ed" id="f-colf" novalidate>
+<button class="x" type="button" data-fa="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+<h3 id="fc-h">Нова колекція</h3>
+<div class="f w"><label for="fc-n">Назва</label><div class="row" style="flex-wrap:nowrap"><span id="fc-sw" style="width:20px;height:20px;border-radius:6px;flex:none"></span><input class="sel" id="fc-n" name="n" maxlength="40" placeholder="Наприклад, Військові" style="flex:1"></div></div>
+<div class="f w"><label for="fc-kw">Додавати автоматично, якщо в темах, жанрах чи країні є…</label><textarea class="sel" id="fc-kw" name="kw" rows="3" style="height:auto;padding:12px" placeholder="war, military, військ, війн"></textarea><small style="color:var(--mute);font-size:13px">Через кому, англійською й українською. Слово шукається з початку: «військ» знайде «військовий». Порожньо — колекцію наповнюєш лише вручну, з карток фільмів.</small></div>
+<div class="f w"><label for="fc-ex">…але не додавати, якщо є</label><input class="sel" id="fc-ex" name="ex" placeholder="star wars"></div>
+<label class="f w" style="flex-direction:row;align-items:center;gap:10px;font-weight:500;color:var(--ink)"><input type="checkbox" name="plot" style="width:20px;height:20px;accent-color:var(--ink);flex:none">Шукати також в описі фільму (більше збігів, але й більше випадкових)</label>
+<fieldset class="f w"><legend>Що входить</legend><div class="ch" id="fc-kind"></div></fieldset>
+<div class="f w"><label for="fc-hue">Колір</label><input id="fc-hue" name="hue" type="range" min="0" max="359" style="accent-color:var(--ink);height:44px"></div>
+<div class="f w"><p class="sec" style="margin:0">Зараз у колекції: <span id="fc-cnt" style="color:var(--ink)"></span></p><div class="cprev" id="fc-prev"></div></div>
+<p class="err" id="fc-err" role="alert"></p>
+<div class="fa"><button class="btn gl" type="button" id="fc-del" data-fa="coldel" style="margin-right:auto">Видалити колекцію</button><button class="btn gl" type="button" data-fa="close">Скасувати</button><button class="btn" type="submit">Зберегти</button></div>
 </form></dialog>
 <input type="file" id="f-file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">
 <input type="file" id="file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">

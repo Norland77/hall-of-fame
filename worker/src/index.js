@@ -5,6 +5,8 @@
 //   GET /mdetail?id=tt…   → українська назва, режисер, тривалість, жанри (Wikidata), сезони (TVmaze)
 //   GET /mratings?ids=tt… → IMDb, Metascore, Rotten Tomatoes, нагороди (OMDb, кеш на добу)
 //   GET /ginfo?ids=1,2    → ігри з IGDB: оцінка критиків і гравців, розробник, жанри, час проходження
+//   GET /msignals?ids=tt… → теми й жанри з Wikidata (для автоколекцій), одним запитом
+//   GET|PUT /meta/<key>   → налаштування (напр. колекції кінозалу), запис лише власник
 //   GET /films            → усі фільми (публічно, Cloudflare D1)
 //   POST /films, PUT|DELETE /films/<id> → лише власник (перевірка токена Supabase)
 //   cron (раз на день)    → легкий запит до Supabase, щоб безкоштовний проєкт не призупинявся
@@ -21,11 +23,13 @@ export default {
 
     try {
       if (url.pathname === '/films' || url.pathname.startsWith('/films/')) return await films(request, url, env, cors);
+      if (url.pathname.startsWith('/meta/')) return await meta(request, url, env, cors);
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
       if (url.pathname === '/msearch') return await msearch(url, ctx, cors);
       if (url.pathname === '/mdetail') return await mdetail(url, ctx, cors);
       if (url.pathname === '/mratings') return await mratings(url, env, ctx, cors);
       if (url.pathname === '/ginfo') return await ginfo(url, env, ctx, cors);
+      if (url.pathname === '/msignals') return await msignals(url, ctx, cors);
       if (url.pathname === '/search') return await search(url, env, ctx, cors);
       if (url.pathname.startsWith('/img/')) return await image(url.pathname.slice(5), ctx);
       if (url.pathname === '/') return json({ ok: true }, 200, cors);
@@ -184,6 +188,7 @@ let schemaReady = false;
 async function db(env) {
   if (!env.DB) throw new Error('D1 not bound');
   if (!schemaReady) {
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS films (id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     schemaReady = true;
   }
@@ -247,12 +252,12 @@ async function igdb(env, ctx, endpoint, body) {
 /* ---------- Оцінки фільмів (OMDb) ---------- */
 const num = (x) => (x && x !== 'N/A' ? x : null);
 async function omdb(id, env, ctx) {
-  return cached('omdb?id=' + id, 86400, ctx, async () => {
+  return cached('omdb2?id=' + id, 86400, ctx, async () => {
     const r = await fetch(`https://www.omdbapi.com/?i=${id}&apikey=${encodeURIComponent(env.OMDB_KEY)}`);
     const d = await r.json();
     if (d.Response !== 'True') throw new Error('omdb ' + (d.Error || r.status));
     const rt = (d.Ratings || []).find((x) => x.Source === 'Rotten Tomatoes');
-    return { imdb: num(d.imdbRating), votes: num(d.imdbVotes), meta: num(d.Metascore), rt: rt ? rt.Value : null, awards: num(d.Awards), box: num(d.BoxOffice), actors: num(d.Actors), plot: num(d.Plot), writer: num(d.Writer), country: num(d.Country) };
+    return { genre: num(d.Genre), lang: num(d.Language), imdb: num(d.imdbRating), votes: num(d.imdbVotes), meta: num(d.Metascore), rt: rt ? rt.Value : null, awards: num(d.Awards), box: num(d.BoxOffice), actors: num(d.Actors), plot: num(d.Plot), writer: num(d.Writer), country: num(d.Country) };
   });
 }
 async function mratings(url, env, ctx, cors) {
@@ -289,4 +294,41 @@ async function ginfo(url, env, ctx, cors) {
     return res;
   });
   return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
+}
+
+/* ---------- Теми для автоколекцій (Wikidata) ---------- */
+async function msignals(url, ctx, cors) {
+  const ids = [...new Set((url.searchParams.get('ids') || '').split(',').filter((x) => /^tt\d{4,10}$/.test(x)))].sort().slice(0, 100);
+  if (!ids.length) return json({}, 200, cors);
+  const out = await cached('msignals?ids=' + ids.join(','), 86400, ctx, async () => {
+    const sparql = `SELECT ?id (GROUP_CONCAT(DISTINCT ?sl;separator="|") AS ?subj) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?gen) WHERE { VALUES ?id { ${ids.map((x) => `"${x}"`).join(' ')} } ?f wdt:P345 ?id. OPTIONAL{?f wdt:P921 ?s. ?s rdfs:label ?sl FILTER(lang(?sl)="en")} OPTIONAL{?f wdt:P136 ?g. ?g rdfs:label ?gl FILTER(lang(?gl)="en")} } GROUP BY ?id`;
+    let wd = await wikidata(sparql);
+    if (!wd || wd.err) wd = await wikidata(sparql);
+    if (!wd || wd.err) throw new Error('wikidata');
+    const res = {};
+    for (const b of wd.results.bindings) {
+      const sp = (k) => (b[k] ? b[k].value.split('|').filter(Boolean) : []);
+      res[b.id.value] = { subj: sp('subj').slice(0, 20), gen: sp('gen').slice(0, 12) };
+    }
+    return res;
+  }).catch(() => ({}));
+  return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
+}
+
+/* ---------- Налаштування (D1, таблиця meta) ---------- */
+async function meta(request, url, env, cors) {
+  const key = url.pathname.slice('/meta/'.length);
+  if (!/^[a-z0-9_-]{1,40}$/.test(key)) return json({ error: 'bad key' }, 400, cors);
+  const D = await db(env);
+  if (request.method === 'GET') {
+    const r = await D.prepare('SELECT doc FROM meta WHERE k = ?').bind(key).first();
+    return json(r ? JSON.parse(r.doc) : null, 200, { ...cors, 'Cache-Control': 'no-store' });
+  }
+  if (request.method !== 'PUT') return json({ error: 'method not allowed' }, 405, cors);
+  if (!(await isOwner(request, env))) return json({ error: 'Потрібно увійти як власник залу' }, 401, cors);
+  const text = await request.text();
+  if (text.length > 100000) return json({ error: 'Завеликий документ' }, 400, cors);
+  try { const d = JSON.parse(text); if (!d || typeof d !== 'object') throw 0; } catch (e) { return json({ error: 'Некоректні дані' }, 400, cors); }
+  await D.prepare('INSERT INTO meta (k, doc) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET doc = excluded.doc, updated_at = CURRENT_TIMESTAMP').bind(key, text).run();
+  return json({ ok: true }, 200, cors);
 }
