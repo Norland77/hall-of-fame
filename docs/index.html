@@ -207,6 +207,11 @@ span.sc{cursor:default}
 .cprev div{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:8px 12px;border-radius:10px;background:var(--s1)}
 .cprev div.rm span{text-decoration:line-through;color:var(--mute)}.cprev small{color:var(--mute);text-align:right}
 .tagadd{display:flex;gap:8px;margin-top:8px}.tagadd .sel{flex:1}
+.sugw{margin-bottom:16px}.sugw[hidden]{display:none}
+.sug{padding:12px;border-radius:14px;background:var(--s1);border:1px solid var(--ln);display:flex;flex-direction:column;gap:10px}
+.sugh{display:flex;align-items:center;gap:10px}.sugh>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.sugh small{color:var(--mute);font-size:13px}
+.sugp{display:flex;gap:6px;align-items:center}.sugp img{width:34px;height:51px;object-fit:cover;border-radius:5px}.sugp span{color:var(--mute);font-size:13px}
+.lnk{background:none;border:0;padding:0;color:var(--ink);text-decoration:underline;cursor:pointer;font:inherit}
 .inl{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}
 .inr{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--s1);border:1px solid var(--ln)}
 .inr img{width:40px;height:60px;object-fit:cover;border-radius:6px;flex:none}
@@ -356,7 +361,10 @@ span.sc{cursor:default}
 <button class="x" type="button" data-fa="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 <h3 style="margin:0 48px 8px 0;font-size:24px;font-weight:800;letter-spacing:-.03em">Перевірити пропозиції</h3>
 <p class="delta" style="margin:0 0 14px">Тут фільми, щодо яких автоматика не впевнена. «Так» додає фільм у колекцію, «Ні» — і більше не пропонує. Рішення можна змінити в картці фільму.</p>
+<div id="f-sugw" class="sugw"><p class="sec" style="margin:0 0 8px">Нові колекції від Claude</p><div class="inl" id="f-sugl"></div></div>
+<p class="delta" style="margin:0 0 10px" id="f-sugst" aria-live="polite"></p>
 <div class="inl" id="f-inl"></div>
+<div class="row" style="margin-top:14px"><button class="btn sm gl" type="button" data-fa="sugrun">Запропонувати нові колекції</button></div>
 </div></dialog>
 <input type="file" id="f-file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">
 <input type="file" id="file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">

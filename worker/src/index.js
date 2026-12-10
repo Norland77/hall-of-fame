@@ -10,6 +10,7 @@ import { z } from 'zod';
 //   GET /ginfo?ids=1,2    → ігри з IGDB: оцінка критиків і гравців, розробник, жанри, час проходження
 //   GET /msignals?ids=tt… → теми й жанри з Wikidata (для автоколекцій), одним запитом
 //   POST /classify        → Claude розкладає фільми по колекціях (лише власник, ключ ANTHROPIC_API_KEY)
+//   POST /suggest         → Claude пропонує нові тематичні колекції (лише власник), результат у meta/suggest
 //   GET|PUT /meta/<key>   → налаштування (напр. колекції кінозалу), запис лише власник
 //   GET /films            → усі фільми (публічно, Cloudflare D1)
 //   POST /films, PUT|DELETE /films/<id> → лише власник (перевірка токена Supabase)
@@ -29,6 +30,7 @@ export default {
       if (url.pathname === '/films' || url.pathname.startsWith('/films/')) return await films(request, url, env, cors);
       if (url.pathname.startsWith('/meta/')) return await meta(request, url, env, cors);
       if (url.pathname === '/classify' && request.method === 'POST') return await classify(request, env, ctx, cors);
+      if (url.pathname === '/suggest' && request.method === 'POST') return await suggest(request, env, ctx, cors);
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
       if (url.pathname === '/msearch') return await msearch(url, ctx, cors);
       if (url.pathname === '/mdetail') return await mdetail(url, ctx, cors);
@@ -311,15 +313,18 @@ async function msignals(url, ctx, cors) {
 function signalsFor(ids, ctx) {
   ids = [...new Set(ids)].sort();
   if (!ids.length) return Promise.resolve({});
-  return cached('msignals?ids=' + ids.join(','), 86400, ctx, async () => {
-    const sparql = `SELECT ?id (GROUP_CONCAT(DISTINCT ?sl;separator="|") AS ?subj) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?gen) WHERE { VALUES ?id { ${ids.map((x) => `"${x}"`).join(' ')} } ?f wdt:P345 ?id. OPTIONAL{?f wdt:P921 ?s. ?s rdfs:label ?sl FILTER(lang(?sl)="en")} OPTIONAL{?f wdt:P136 ?g. ?g rdfs:label ?gl FILTER(lang(?gl)="en")} } GROUP BY ?id`;
+  return cached('msignals2?ids=' + ids.join(','), 86400, ctx, async () => {
+    // subj — теми (P921), gen — жанри (P136), ser — франшиза чи серія фільмів (P179/P8345), без «списків найкращого»
+    const sparql = `SELECT ?id (GROUP_CONCAT(DISTINCT ?sl;separator="|") AS ?subj) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?gen) (GROUP_CONCAT(DISTINCT ?sv;separator="|") AS ?ser) WHERE { VALUES ?id { ${ids.map((x) => `"${x}"`).join(' ')} } ?f wdt:P345 ?id. OPTIONAL{?f wdt:P921 ?s. ?s rdfs:label ?sl FILTER(lang(?sl)="en")} OPTIONAL{?f wdt:P136 ?g. ?g rdfs:label ?gl FILTER(lang(?gl)="en")} OPTIONAL{ ?f wdt:P179|wdt:P8345 ?se. FILTER NOT EXISTS { ?se wdt:P31 wd:Q13406463 } ?se rdfs:label ?el FILTER(lang(?el)="uk" || lang(?el)="en") BIND(CONCAT(STRAFTER(STR(?se),"entity/"),"~",lang(?el),"~",?el) AS ?sv) } } GROUP BY ?id`;
     let wd = await wikidata(sparql);
     if (!wd || wd.err) wd = await wikidata(sparql);
     if (!wd || wd.err) throw new Error('wikidata');
     const res = {};
     for (const b of wd.results.bindings) {
       const sp = (k) => (b[k] ? b[k].value.split('|').filter(Boolean) : []);
-      res[b.id.value] = { subj: sp('subj').slice(0, 20), gen: sp('gen').slice(0, 12) };
+      const ser = {};
+      for (const x of sp('ser')) { const [q, lang, ...name] = x.split('~'); if (!ser[q] || lang === 'uk') ser[q] = name.join('~'); }
+      res[b.id.value] = { subj: sp('subj').slice(0, 20), gen: sp('gen').slice(0, 12), ser: Object.entries(ser).slice(0, 4).map(([q, name]) => ({ q, name })) };
     }
     return res;
   }).catch(() => ({}));
@@ -439,4 +444,69 @@ Return every film id you were given exactly once.`;
     }
   }
   return json({ done, left: todo.length - Object.keys(done).length, errors }, 200, cors);
+}
+
+/* ---------- Claude: пропозиції нових колекцій ---------- */
+async function suggest(request, env, ctx, cors) {
+  if (!(await isOwner(request, env))) return json({ error: 'Потрібно увійти як власник залу' }, 401, cors);
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'no-key' }, 503, cors);
+  let body;
+  try { body = JSON.parse(await request.text()); } catch (e) { return json({ error: 'Некоректні дані' }, 400, cors); }
+  const str = (x, n) => String(x || '').slice(0, n);
+  const cols = (Array.isArray(body.cols) ? body.cols : []).slice(0, 80).map((c) => ({ name: str(c && c.name, 60), desc: str(c && c.desc, 200) })).filter((c) => c.name);
+  const dismissed = (Array.isArray(body.dismissed) ? body.dismissed : []).slice(0, 200).map((x) => str(x, 60)).filter(Boolean);
+  const D = await db(env);
+  const { results } = await D.prepare('SELECT id, doc FROM films ORDER BY id').all();
+  const list = results.map((r) => ({ id: r.id, doc: JSON.parse(r.doc) }));
+  if (list.length < 5) return json({ list: [], n: list.length }, 200, cors);
+  const imdbIds = [...new Set(list.map((r) => r.doc.imdb).filter(Boolean))];
+  const sig = {};
+  for (let i = 0; i < imdbIds.length; i += 100) Object.assign(sig, await signalsFor(imdbIds.slice(i, i + 100), ctx));
+  const films = list.slice(0, 600).map((r) => {
+    const d = r.doc, w = sig[d.imdb] || {};
+    return { id: r.id, title: d.t, year: d.year || null, kind: d.kind === 'series' ? 'series' : 'film',
+      genres: [...new Set([...(d.genres || []), ...(w.gen || [])])].slice(0, 6), topics: (w.subj || []).slice(0, 8), plot: str(d.plot, 160) || undefined };
+  });
+  const ids = new Set(films.map((f) => f.id));
+  const Schema = z.object({ suggestions: z.array(z.object({
+    name: z.string(), desc: z.string(), why: z.string(), films: z.array(z.number().int()),
+  })) });
+  const system = `You help a person organise their personal film and TV collection into themed collections.
+You get every title they have watched and the collections they already have. Propose up to 5 NEW themed collections that would genuinely help them browse.
+Rules:
+- Each proposal must fit at least 3 of the given titles; list their ids in "films".
+- Do not repeat or rephrase an existing collection, nor any idea the person already rejected.
+- Not by franchise, director or decade: those collections are created automatically.
+- Avoid themes so broad they would swallow most of the collection (e.g. "Драми"), and themes so narrow they fit only by coincidence.
+- Good themes are subjects, settings or moods people browse by, e.g. «Шпигуни», «Подорожі в часі», «Спорт», «Холодна війна», «Виживання».
+- "name": in Ukrainian, 1-4 words. "desc": in Ukrainian, one line describing what belongs (it is later used to sort new titles). "why": in Ukrainian, up to 15 words, why this fits their collection.
+- If nothing worthwhile stands out, return an empty list.`;
+  const user = JSON.stringify({ existing_collections: cols, rejected_ideas: dismissed, titles: films });
+  try {
+    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+    const msg = await client.beta.messages.parse({
+      model: CLASSIFY_MODEL,
+      max_tokens: 16000,
+      output_config: { effort: 'medium', format: betaZodOutputFormat(Schema) },
+      betas: ['server-side-fallback-2026-07-01'],
+      fallbacks: 'default',
+      system,
+      messages: [{ role: 'user', content: user }],
+    });
+    if (msg.stop_reason === 'refusal' || !msg.parsed_output) return json({ error: 'Claude не відповів' }, 502, cors);
+    const taken = new Set([...cols.map((c) => c.name.toLowerCase()), ...dismissed.map((x) => x.toLowerCase())]);
+    const out = msg.parsed_output.suggestions
+      .map((x) => ({ name: str(x.name, 40).trim(), desc: str(x.desc, 300).trim(), why: str(x.why, 160).trim(), films: [...new Set(x.films)].filter((id) => ids.has(id)) }))
+      .filter((x) => x.name && x.films.length >= 3 && !taken.has(x.name.toLowerCase()))
+      .slice(0, 5);
+    const doc = { at: new Date().toISOString().slice(0, 10), n: list.length, list: out };
+    await D.prepare('INSERT INTO meta (k, doc) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET doc = excluded.doc, updated_at = CURRENT_TIMESTAMP').bind('suggest', JSON.stringify(doc)).run();
+    return json(doc, 200, cors);
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) return json({ error: 'bad-key' }, 503, cors);
+    if (e instanceof Anthropic.RateLimitError) return json({ error: 'Claude перевантажений, спробую пізніше' }, 429, cors);
+    if (e instanceof Anthropic.APIError) { console.error('claude', e.status, e.message); return json({ error: 'Claude: ' + e.status }, 502, cors); }
+    console.error('suggest', e);
+    return json({ error: 'Не вдалося' }, 500, cors);
+  }
 }

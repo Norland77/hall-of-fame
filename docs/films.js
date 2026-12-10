@@ -108,6 +108,29 @@ const DEFAULT_COLS = [
   { id: 'ua', name: 'Українське кіно', hue: 210, desc: 'українські фільми й серіали або кіно про Україну', kw: ['ukrain', 'україн'] },
 ];
 let COLS = DEFAULT_COLS.map((c) => ({ ...c })), SIG = {}, colEdit = false, clsBusy = false, clsMsg = '';
+const META = { hidden: [], dismissed: [] };
+let SUG = null, sugBusy = false, AG = [];
+/* collections that appear on their own: franchise (Wikidata), director, decade */
+const AUTOK = { fr: 'Франшиза', dir: 'Режисер', dec: 'Десятиліття' };
+const AUTOSRC = { fr: 'з\'являється сама: франшиза чи серія фільмів за даними Wikidata', dir: 'з\'являється сама: 3 і більше фільмів цього режисера', dec: 'з\'являється сама: 3 і більше фільмів цього десятиліття' };
+const hueOf = (t) => [...t].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) % 360, 7);
+function autoGroups() {
+  const g = new Map();
+  const add = (id, name, type, f) => { let x = g.get(id); if (!x) g.set(id, (x = { id, name, type, isAuto: true, hue: hueOf(id), members: new Set() })); x.members.add(f.id); };
+  for (const f of films) {
+    for (const s of (SIG[f.imdb] || {}).ser || []) add('a-fr-' + s.q, s.name.replace(/\s*\([^)]*\)\s*$/, ''), 'fr', f);
+    for (const d of String(f.dir || '').split(/,\s*/).filter(Boolean)) add('a-dir-' + d.toLowerCase().replace(/\s+/g, '-'), d, 'dir', f);
+    if (f.year > 1880) { const dec = Math.floor(f.year / 10) * 10; add('a-dec-' + dec, `Кіно ${dec}-х`, 'dec', f); }
+  }
+  const min = { fr: 2, dir: 3, dec: 3 }, names = new Set(COLS.map((c) => c.name.toLowerCase()));
+  let out = [...g.values()].filter((x) => x.members.size >= min[x.type] && !META.hidden.includes(x.id) && !names.has(x.name.toLowerCase()));
+  // one franchise tile per set of films (e.g. «Дюна» franchise and «Dune» trilogy), Ukrainian name preferred
+  const cyr = (x) => (/[а-яіїєґ]/i.test(x.name) ? 0 : 1), seen = new Set();
+  out = out.sort((a, b) => cyr(a) - cyr(b)).filter((x) => { if (x.type !== 'fr') return true; const k = [...x.members].sort().join(','); if (seen.has(k)) return false; seen.add(k); return true; });
+  if (out.filter((x) => x.type === 'dec').length < 2) out = out.filter((x) => x.type !== 'dec');
+  const ord = { fr: 0, dir: 1, dec: 2 };
+  return out.sort((a, b) => ord[a.type] - ord[b.type] || (a.type === 'dec' ? b.id.localeCompare(a.id) : b.members.size - a.members.size || a.name.localeCompare(b.name, 'uk')));
+}
 const aiOn = (c) => c.ai !== false;
 const reEsc = (k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const kwRe = (list) => (list && list.length ? new RegExp('(?:^|[^\\p{L}\\p{N}])(?:' + list.map((k) => reEsc(k.trim())).filter(Boolean).join('|') + ')', 'iu') : null);
@@ -154,6 +177,7 @@ const themed = (c) => !!((c.kw && c.kw.length) || aiOn(c));
 
 /* automatic verdict: {s:'yes'|'maybe', why} or null */
 function auto(c, f) {
+  if (c.isAuto) return c.members.has(f.id) ? { s: 'yes', why: AUTOK[c.type].toLowerCase() } : null;
   if (c.kind && c.kind !== 'any' && c.kind !== f.kind) return null;
   if (!rulesOk(c, f)) return null;
   if (!themed(c)) return hasRules(c) ? { s: 'yes', why: 'підходить за умовами' } : null;
@@ -175,18 +199,40 @@ function colState(f, c) {
   return a.s === 'yes' ? 'auto' : 'maybe';
 }
 const inCol = (f, c) => { const s = colState(f, c); return s === 'manual' || s === 'auto'; };
-const colById = (id) => COLS.find((c) => c.id === id);
+const colById = (id) => COLS.find((c) => c.id === id) || AG.find((c) => c.id === id);
 const inUi = (n) => n + ' у колекції';
+const sugs = () => (SUG && SUG.list ? SUG.list.filter((x) => !META.dismissed.includes(x.name) && !COLS.some((c) => c.name.toLowerCase() === x.name.toLowerCase())) : []);
 const pending = () => films.flatMap((f) => COLS.filter((c) => colState(f, c) === 'maybe').map((c) => ({ f, c, why: auto(c, f).why })));
 async function loadCols() {
-  try { const d = await api('/meta/collections'); if (d && Array.isArray(d.list)) COLS = d.list.map(compile); } catch (e) { console.error(e); }
+  try {
+    const [d, sg] = await Promise.all([api('/meta/collections'), api('/meta/suggest').catch(() => null)]);
+    if (d && Array.isArray(d.list)) COLS = d.list.map(compile);
+    if (d) { META.hidden = d.hidden || []; META.dismissed = d.dismissed || []; }
+    SUG = sg;
+  } catch (e) { console.error(e); }
 }
 async function loadSignals() {
   const ids = [...new Set(films.map((f) => f.imdb).filter(Boolean))].filter((id) => !SIG[id]);
   for (let i = 0; i < ids.length; i += 100) { try { Object.assign(SIG, await api('/msignals?ids=' + ids.slice(i, i + 100).join(','))); } catch (e) { console.error(e); } }
   if (ids.length) { renderAll(); if ($('#f-sheet').open && cur) openSheet(cur.id); }
 }
-async function saveCols() { await api('/meta/collections', 'PUT', { v: 2, list: COLS.map(({ _kw, _ex, ...c }) => c) }); }
+async function saveCols() { await api('/meta/collections', 'PUT', { v: 3, list: COLS.map(({ _kw, _ex, ...c }) => c), hidden: META.hidden, dismissed: META.dismissed }); }
+/* Claude proposes new themed collections: once there are 5+ films, then after every 5 new ones */
+async function maybeSuggest(force) {
+  if (!isOwner() || sugBusy || films.length < 5) return;
+  if (!force && SUG && films.length - (SUG.n || 0) < 5) return;
+  sugBusy = true;
+  if (force) { $('#f-sugst').textContent = 'Claude думає над новими колекціями…'; }
+  try {
+    SUG = await api('/suggest', 'POST', { cols: COLS.map((c) => ({ name: c.name, desc: c.desc || '' })), dismissed: META.dismissed });
+    if (force) $('#f-sugst').textContent = sugs().length ? '' : 'Нових ідей поки немає — спробуй, коли додаси ще фільмів.';
+  } catch (e) {
+    console.error(e);
+    if (force) $('#f-sugst').textContent = /no-key|bad-key/.test(e.message) ? 'Claude ще не підключено (немає ключа API у Worker).' : 'Не вдалося: ' + e.message;
+  }
+  sugBusy = false;
+  renderCols(); if ($('#f-inb').open) renderInbox();
+}
 
 /* Claude sorts films into collections (Worker /classify, owner only) */
 async function runClassify(force) {
@@ -209,9 +255,11 @@ async function runClassify(force) {
     renderCols();
   }
   clsBusy = false;
+  maybeSuggest();
 }
 
 function srcText(c) {
+  if (c.isAuto) return AUTOSRC[c.type];
   const p = [];
   if (aiOn(c)) p.push('Claude за змістом');
   if (c.kw && c.kw.length) p.push('ключові слова');
@@ -220,19 +268,23 @@ function srcText(c) {
 }
 function renderCols() {
   const own = isOwner();
-  const rows = COLS.map((c) => ({ c, items: films.filter((f) => inCol(f, c)).sort((a, b) => b.s - a.s) })).filter((x) => x.items.length || own);
+  AG = autoGroups();
+  const rows = [...COLS, ...AG].map((c) => ({ c, items: films.filter((f) => inCol(f, c)).sort((a, b) => b.s - a.s) })).filter((x) => x.items.length || (own && !x.c.isAuto));
   if (ui.col !== 'all' && !colById(ui.col)) ui.col = 'all';
-  const active = colById(ui.col), pend = own ? pending().length : 0;
-  $('#f-cols').innerHTML = !rows.length && !own ? '' : `<div class="colsh"><h2>Колекції</h2>${pend ? `<button class="btn sm" type="button" data-fa="inbox">Перевірити · ${pend}</button>` : ''}${own ? '<button class="btn sm gl" type="button" data-fa="colnew">+ Нова колекція</button>' : ''}</div>
+  const active = colById(ui.col), pend = own ? pending().length + sugs().length : 0;
+  $('#f-cols').innerHTML = !rows.length && !own ? '' : `<div class="colsh"><h2>Колекції</h2>${own ? `<button class="btn sm${pend ? '' : ' gl'}" type="button" data-fa="inbox">Перевірити${pend ? ' · ' + pend : ''}</button>` : ''}${own ? '<button class="btn sm gl" type="button" data-fa="colnew">+ Нова колекція</button>' : ''}</div>
 ${own && clsMsg ? `<p class="delta" style="margin:-6px 0 12px">${esc(clsMsg)}</p>` : ''}
-<div class="colrow" role="list">${rows.map(({ c, items }) => `<button type="button" role="listitem" class="ctile${ui.col === c.id ? ' on' : ''}" data-fcol="${esc(c.id)}" style="--ch:${+c.hue || 0}" aria-pressed="${ui.col === c.id}"><span class="cstack">${items.slice(0, 3).map((f) => `<img src="${esc(cover(f))}" alt="" loading="lazy">`).join('') || '<i></i>'}</span><b>${esc(c.name)}</b><small>${items.length ? inUi(items.length) : 'поки порожньо'}</small></button>`).join('')}</div>
-${active ? `<div class="colbar"><span><b>${esc(active.name)}</b> · ${esc(srcText(active))}</span>${own ? '<button class="btn sm gl" type="button" data-fa="coledit">Налаштувати</button>' : ''}<button class="btn sm gl" type="button" data-fa="colclear">Показати все</button></div>` : ''}`;
+<div class="colrow" role="list">${rows.map(({ c, items }) => `<button type="button" role="listitem" class="ctile${ui.col === c.id ? ' on' : ''}" data-fcol="${esc(c.id)}" style="--ch:${+c.hue || 0}" aria-pressed="${ui.col === c.id}"><span class="cstack">${items.slice(0, 3).map((f) => `<img src="${esc(cover(f))}" alt="" loading="lazy">`).join('') || '<i></i>'}</span><b>${esc(c.name)}</b><small>${c.isAuto ? AUTOK[c.type] + ' · ' + items.length : items.length ? inUi(items.length) : 'поки порожньо'}</small></button>`).join('')}</div>
+${active ? `<div class="colbar"><span><b>${esc(active.name)}</b> · ${esc(srcText(active))}</span>${own ? (active.isAuto ? '<button class="btn sm gl" type="button" data-fa="colhide">Сховати</button>' : '<button class="btn sm gl" type="button" data-fa="coledit">Налаштувати</button>') : ''}<button class="btn sm gl" type="button" data-fa="colclear">Показати все</button></div>` : ''}
+${own && META.hidden.length && !active ? `<p class="delta" style="margin:-12px 0 22px">Сховано автоколекцій: ${META.hidden.length} · <button type="button" class="lnk" data-fa="colunhide">показати знову</button></p>` : ''}`;
+  const row = $('#f-cols .colrow'), on = $('#f-cols .ctile.on');
+  if (row && on) row.scrollLeft = Math.max(0, on.offsetLeft - row.offsetLeft - 16);
 }
 const SLBL = { auto: 'авто', manual: 'вручну', maybe: 'можливо', removed: 'прибрано', dismissed: 'відхилено' };
 function colSection(f) {
   const own = isOwner();
   const st = COLS.map((c) => { const a = auto(c, f); return { c, s: colState(f, c), why: a ? a.why : '' }; });
-  const inn = st.filter((x) => x.s === 'auto' || x.s === 'manual');
+  const inn = [...st.filter((x) => x.s === 'auto' || x.s === 'manual'), ...AG.filter((c) => c.members.has(f.id)).map((c) => ({ c, s: 'auto', why: '' }))];
   if (!own && !inn.length) return '';
   const on = (x) => x.s === 'auto' || x.s === 'manual';
   if (own && colEdit) {
@@ -240,7 +292,7 @@ function colSection(f) {
   }
   const maybe = own ? st.filter((x) => x.s === 'maybe') : [];
   return `<div><p class="sec">Колекції</p><div class="cchips">${inn.map((x) => `<button type="button" class="cchip" data-fcol="${esc(x.c.id)}" title="${esc(x.why)}">${esc(x.c.name)}<small>${SLBL[x.s]}</small></button>`).join('')}${!inn.length ? '<span style="color:var(--mute);font-size:14px">Поки ні в одній</span>' : ''}${own ? '<button type="button" class="cchip off" data-fa="colfix">Змінити</button>' : ''}</div>
-${inn.filter((x) => x.why && x.s === 'auto').map((x) => `<p class="delta" style="margin-top:6px"><b>${esc(x.c.name)}</b> — ${esc(x.why)}</p>`).join('')}
+${inn.filter((x) => x.why && x.s === 'auto' && !x.c.isAuto).map((x) => `<p class="delta" style="margin-top:6px"><b>${esc(x.c.name)}</b> — ${esc(x.why)}</p>`).join('')}
 ${maybe.map((x) => `<div class="inr" style="margin-top:8px"><div><b>Можливо, «${esc(x.c.name)}»?</b><small>${esc(x.why)}</small></div><button class="btn sm" type="button" data-fa="inyes" data-id="${f.id}" data-c="${esc(x.c.id)}">Так</button><button class="btn sm gl" type="button" data-fa="inno" data-id="${f.id}" data-c="${esc(x.c.id)}">Ні</button></div>`).join('')}</div>`;
 }
 /* manual decisions (saved on the film) */
@@ -254,8 +306,11 @@ async function decide(f, c, yes) {
   renderCols(); renderList();
 }
 function renderInbox() {
-  const list = pending();
-  $('#f-inl').innerHTML = list.length ? list.map(({ f, c, why }) => `<div class="inr"><img src="${esc(cover(f))}" alt=""><div><b>${esc(f.t)}${f.year ? ` <span style="color:var(--mute);font-weight:500">${f.year}</span>` : ''}</b><small>→ ${esc(c.name)} · ${esc(why)}</small></div><button class="btn sm" type="button" data-fa="inyes" data-id="${f.id}" data-c="${esc(c.id)}">Так</button><button class="btn sm gl" type="button" data-fa="inno" data-id="${f.id}" data-c="${esc(c.id)}">Ні</button></div>`).join('') : '<p class="empty" style="padding:24px 0">Усе перевірено.</p>';
+  const list = pending(), sg = sugs();
+  const byId = new Map(films.map((f) => [f.id, f]));
+  $('#f-sugl').innerHTML = sg.map((x, i) => { const fs = x.films.map((id) => byId.get(id)).filter(Boolean); return `<div class="sug"><div class="sugh"><div><b>${esc(x.name)}</b><small>${esc(x.why)}</small></div><button class="btn sm" type="button" data-fa="sugyes" data-i="${i}">Створити</button><button class="btn sm gl" type="button" data-fa="sugno" data-i="${i}">Ні</button></div><div class="sugp">${fs.slice(0, 8).map((f) => `<img src="${esc(cover(f))}" alt="${esc(f.t)}" title="${esc(f.t)}">`).join('')}${fs.length > 8 ? `<span>+${fs.length - 8}</span>` : ''}</div></div>`; }).join('');
+  $('#f-sugw').hidden = !sg.length && !$('#f-sugst').textContent;
+  $('#f-inl').innerHTML = list.length ? list.map(({ f, c, why }) => `<div class="inr"><img src="${esc(cover(f))}" alt=""><div><b>${esc(f.t)}${f.year ? ` <span style="color:var(--mute);font-weight:500">${f.year}</span>` : ''}</b><small>→ ${esc(c.name)} · ${esc(why)}</small></div><button class="btn sm" type="button" data-fa="inyes" data-id="${f.id}" data-c="${esc(c.id)}">Так</button><button class="btn sm gl" type="button" data-fa="inno" data-id="${f.id}" data-c="${esc(c.id)}">Ні</button></div>`).join('') : (sg.length ? '' : '<p class="empty" style="padding:24px 0">Усе перевірено.</p>');
 }
 
 /* collection editor */
@@ -609,7 +664,7 @@ async function commit(f, mutate, msg, ic) {
   try { await save(f); } catch (err) { Object.assign(f, JSON.parse(snap)); norm(f); return fail(err); }
   afterChange(f, msg, ic);
 }
-const OWN = new Set(['inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
+const OWN = new Set(['sugrun', 'sugyes', 'sugno', 'colhide', 'colunhide', 'inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-fa],[data-fset],[data-fopen],[data-fsug],[data-fcol]'); if (!b) return;
   if (b.dataset.fcol) { const id = b.dataset.fcol; ui.col = ui.col === id && !b.closest('#f-shin') ? 'all' : id; if ($('#f-sheet').open) $('#f-sheet').close(); renderCols(); renderList(); $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); return; }
@@ -642,7 +697,19 @@ document.addEventListener('click', async (e) => {
     if ($('#f-sheet').open && cur === x) openSheet(x.id);
     toast(a === 'inyes' ? `Додано в «${c.name}»` : 'Більше не пропонуватиму');
   }
-  else if (a === 'inbox') { renderInbox(); $('#f-inb').showModal(); }
+  else if (a === 'inbox') { $('#f-sugst').textContent = ''; renderInbox(); $('#f-inb').showModal(); }
+  else if (a === 'sugrun') { maybeSuggest(true); renderInbox(); }
+  else if (a === 'sugyes' || a === 'sugno') {
+    const x = sugs()[+b.dataset.i]; if (!x) return;
+    if (a === 'sugyes') COLS.push(compile({ id: 'c' + Date.now().toString(36), name: x.name, desc: x.desc, hue: hueOf(x.name), ai: true, kw: [], ex: [] }));
+    else META.dismissed.push(x.name);
+    try { await saveCols(); } catch (err) { if (a === 'sugyes') COLS.pop(); else META.dismissed.pop(); toast('Не вдалося зберегти: ' + err.message); return; }
+    renderInbox(); renderCols();
+    toast(a === 'sugyes' ? `Колекцію «${x.name}» створено — Claude розкладає фільми` : 'Більше не пропонуватиму');
+    if (a === 'sugyes') runClassify();
+  }
+  else if (a === 'colhide') { const c = colById(ui.col); if (!c || !c.isAuto) return; META.hidden.push(c.id); try { await saveCols(); } catch (err) { META.hidden.pop(); toast('Не вдалося: ' + err.message); return; } ui.col = 'all'; renderCols(); renderList(); toast(`«${c.name}» сховано`); }
+  else if (a === 'colunhide') { const prev = META.hidden; META.hidden = []; try { await saveCols(); } catch (err) { META.hidden = prev; toast('Не вдалося: ' + err.message); return; } renderCols(); }
   else if (a === 'ruleadd') { rulesDraft.push({ f: 'year', op: '>=', v: '' }); renderRules(); preview(); const r = $('#fc-rules').lastElementChild; if (r) r.querySelector('input,select:last-of-type').focus(); }
   else if (a === 'ruledel') { rulesDraft.splice(+b.dataset.ri, 1); renderRules(); preview(); }
   else if (a === 'tagadd') {
