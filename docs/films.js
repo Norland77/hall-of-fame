@@ -65,7 +65,7 @@ function norm(f) {
   f.min = f.kind === 'film' && f.dur ? f.dur * Math.max(1, f.n) : 0;
   return f;
 }
-const DOC = ['cols', 'plot', 't', 'kind', 'year', 'dir', 'dur', 'seasons', 'genres', 'imdb', 'poster', 'customCover', 'hue', 'st', 'pr', 'dropD', 's', 'tags', 'r', 'pinned', 'views'];
+const DOC = ['ai', 'cols', 'plot', 't', 'kind', 'year', 'dir', 'dur', 'seasons', 'genres', 'imdb', 'poster', 'customCover', 'hue', 'st', 'pr', 'dropD', 's', 'tags', 'r', 'pinned', 'views'];
 const toDoc = (f) => Object.fromEntries(DOC.map((k) => [k, f[k] ?? null]));
 async function api(path, method = 'GET', body) {
   const headers = {};
@@ -78,7 +78,7 @@ async function api(path, method = 'GET', body) {
 }
 async function save(f) {
   if (f.id) await api('/films/' + f.id, 'PUT', toDoc(f));
-  else f.id = (await api('/films', 'POST', toDoc(f))).id;
+  else { f.id = (await api('/films', 'POST', toDoc(f))).id; setTimeout(runClassify, 300); }
 }
 async function load() {
   loaded = true;
@@ -87,54 +87,97 @@ async function load() {
   try { [films] = await Promise.all([api('/films').then((x) => x.map(norm)), loadCols()]); }
   catch (e) { console.error(e); loaded = false; $('#f-out').innerHTML = '<p class="empty">Не вдалося завантажити фільми. Спробуй оновити сторінку.</p>'; return; }
   renderAll(); stage.sync();
-  loadRatings(); loadSignals();
+  loadRatings(); loadSignals(); runClassify();
 }
 function fail(e) { console.error(e); toast('Не вдалося зберегти: ' + (e && e.message ? e.message : 'помилка мережі')); load(); }
 const ui = { st: 'done', kind: 'all', n: 'all', w: 'all', tag: 'all', col: 'all', sort: 'score', view: 'grid', q: '', sel: 0 };
 
-/* ---------- collections (auto by rules + manual overrides) ---------- */
+/* ---------- collections: themes (keywords + Claude) + conditions + manual overrides ---------- */
 const DEFAULT_COLS = [
-  { id: 'war', name: 'Військові', hue: 95, kw: ['war', 'military', 'army', 'soldier', 'battle', 'combat', 'invasion', 'resistance movement', 'військ', 'війн', 'фронт'], ex: ['star wars', 'war of the worlds'] },
-  { id: 'money', name: 'Про гроші й фінанси', hue: 140, kw: ['financ', 'bank', 'stock market', 'stock trader', 'wall street', 'recession', 'investment', 'hedge fund', 'economic', 'mortgage', 'housing bubble', 'lehman', 'фінанс', 'банк', 'біржа', 'економічн'] },
-  { id: 'space', name: 'Космос', hue: 230, kw: ['outer space', 'astronaut', 'spaceflight', 'space travel', 'interstellar', 'space exploration', 'mars', 'galaxy', 'космос', 'космічн', 'астронавт'] },
-  { id: 'crime', name: 'Кримінал', hue: 0, kw: ['crime', 'mafia', 'gangster', 'heist', 'drug trafficking', 'cartel', 'organized crime', 'кримінал', 'мафі', 'гангстер'] },
-  { id: 'true', name: 'Реальні події', hue: 30, kw: ['biographical', 'biography', 'based on a true story', 'historical', 'біограф', 'історичн'] },
-  { id: 'doc', name: 'Документальні', hue: 190, kw: ['documentary', 'документальн'] },
-  { id: 'dys', name: 'Антиутопії', hue: 280, kw: ['dystopia', 'dystopian', 'post-apocalyptic', 'антиутоп', 'постапокаліп'] },
-  { id: 'scifi', name: 'Фантастика', hue: 250, kw: ['science fiction', 'sci-fi', 'фантастик'] },
-  { id: 'horror', name: 'Жахи', hue: 340, kw: ['horror', 'жах'] },
-  { id: 'anim', name: 'Анімація', hue: 45, kw: ['animated', 'animation', 'anime', 'анімац', 'мульт'] },
-  { id: 'comedy', name: 'Комедії', hue: 55, kw: ['comedy', 'комеді'], ex: ['comedy drama', 'драмеді'] },
-  { id: 'ua', name: 'Українське кіно', hue: 210, kw: ['ukrain', 'україн'] },
+  { id: 'war', name: 'Військові', hue: 95, desc: 'фільми про війну, армію, бойові дії й військових', kw: ['war', 'military', 'army', 'soldier', 'battle', 'combat', 'invasion', 'resistance movement', 'військ', 'війн', 'фронт'], ex: ['star wars', 'war of the worlds'] },
+  { id: 'money', name: 'Про гроші й фінанси', hue: 140, desc: 'фінанси, банки, біржа, економічні кризи, великі гроші й аферисти', kw: ['financ', 'bank', 'stock market', 'stock trader', 'wall street', 'recession', 'investment', 'hedge fund', 'economic', 'mortgage', 'housing bubble', 'lehman', 'фінанс', 'банк', 'біржа', 'економічн'] },
+  { id: 'space', name: 'Космос', hue: 230, desc: 'космос, космічні подорожі, астронавти, інші планети', kw: ['outer space', 'astronaut', 'spaceflight', 'space travel', 'interstellar', 'space exploration', 'mars', 'galaxy', 'космос', 'космічн', 'астронавт'] },
+  { id: 'crime', name: 'Кримінал', hue: 0, desc: 'злочинний світ: мафія, гангстери, наркокартелі, пограбування, розслідування злочинів', kw: ['crime', 'mafia', 'gangster', 'heist', 'drug trafficking', 'cartel', 'organized crime', 'кримінал', 'мафі', 'гангстер'] },
+  { id: 'true', name: 'Реальні події', hue: 30, desc: 'засновані на реальних подіях або біографії реальних людей', kw: ['biographical', 'biography', 'based on a true story', 'historical', 'біограф', 'історичн'] },
+  { id: 'doc', name: 'Документальні', hue: 190, desc: 'документальні фільми й серіали', kw: ['documentary', 'документальн'] },
+  { id: 'dys', name: 'Антиутопії', hue: 280, desc: 'антиутопії й постапокаліпсис', kw: ['dystopia', 'dystopian', 'post-apocalyptic', 'антиутоп', 'постапокаліп'] },
+  { id: 'scifi', name: 'Фантастика', hue: 250, desc: 'наукова фантастика', kw: ['science fiction', 'sci-fi', 'фантастик'] },
+  { id: 'horror', name: 'Жахи', hue: 340, desc: 'фільми жахів', kw: ['horror', 'жах'] },
+  { id: 'anim', name: 'Анімація', hue: 45, desc: 'анімація й аніме', kw: ['animated', 'animation', 'anime', 'анімац', 'мульт'] },
+  { id: 'comedy', name: 'Комедії', hue: 55, desc: 'комедії, де головне — посміятися', kw: ['comedy', 'комеді'], ex: ['comedy drama', 'драмеді'] },
+  { id: 'ua', name: 'Українське кіно', hue: 210, desc: 'українські фільми й серіали або кіно про Україну', kw: ['ukrain', 'україн'] },
 ];
-let COLS = DEFAULT_COLS.map((c) => ({ ...c })), SIG = {}, colEdit = false;
+let COLS = DEFAULT_COLS.map((c) => ({ ...c })), SIG = {}, colEdit = false, clsBusy = false, clsMsg = '';
+const aiOn = (c) => c.ai !== false;
 const reEsc = (k) => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const kwRe = (list) => (list && list.length ? new RegExp('(?:^|[^\\p{L}\\p{N}])(?:' + list.map((k) => reEsc(k.trim())).filter(Boolean).join('|') + ')', 'iu') : null);
 function compile(c) { c._kw = kwRe(c.kw); c._ex = kwRe(c.ex); return c; }
 COLS.forEach(compile);
 function signals(f) {
-  if (f._sig && f._sigK === (RT[f.imdb] ? 1 : 0) + (SIG[f.imdb] ? 2 : 0)) return f._sig;
+  const k = (RT[f.imdb] ? 1 : 0) + (SIG[f.imdb] ? 2 : 0);
+  if (f._sig && f._sigK === k) return f._sig;
   const o = rt(f) || {}, s = SIG[f.imdb] || {};
-  f._sigK = (RT[f.imdb] ? 1 : 0) + (SIG[f.imdb] ? 2 : 0);
+  f._sigK = k;
   return (f._sig = { meta: [f.t, ...(f.genres || []), ...(s.gen || []), ...(s.subj || []), o.genre, o.country].filter(Boolean), plot: [f.plot, o.plot].filter(Boolean).join(' ') });
 }
-function autoWhy(c, f) {
-  if (!c._kw || (c.kind && c.kind !== 'any' && c.kind !== f.kind)) return null;
+
+/* conditions ("smart" collections) */
+const RF = {
+  year: ['Рік', 'num'], s: ['Моя оцінка', 'num'], imdb: ['Оцінка IMDb', 'num'], diff: ['Моя оцінка мінус IMDb', 'num'], n: ['Повних переглядів', 'num'], dur: ['Тривалість, хв', 'num'],
+  kind: ['Тип', 'kind'], st: ['Статус', 'st'], dir: ['Режисер', 'text'], w: ['Де дивився', 'text'], lang: ['Мова перегляду', 'text'], tag: ['Тег', 'text'], genre: ['Жанр', 'text'], country: ['Країна (англ.)', 'text'],
+};
+const OPS = { num: [['>=', 'не менше'], ['<=', 'не більше'], ['=', 'дорівнює']], text: [['has', 'містить'], ['not', 'не містить']], kind: [['=', 'це']], st: [['=', 'це']] };
+const ENUMV = { kind: [['film', 'фільм'], ['series', 'серіал']], st: [['done', 'переглянуто'], ['drop', 'закинуто']] };
+function fval(f, k) {
+  const o = rt(f) || {};
+  switch (k) {
+    case 'imdb': return imdbN(f) || null;
+    case 'diff': return imdbN(f) ? Math.round((f.s - imdbN(f)) * 10) / 10 : null;
+    case 'w': return (f.views || []).map((v) => v.w);
+    case 'lang': return (f.views || []).map((v) => v.lang);
+    case 'tag': return f.tags;
+    case 'genre': return [...(f.genres || []), o.genre || ''];
+    case 'country': return o.country || '';
+    default: return f[k] ?? null;
+  }
+}
+function ruleOk(f, r) {
+  const t = (RF[r.f] || [])[1], v = fval(f, r.f);
+  if (!t) return false;
+  if (t === 'num') { const x = +String(r.v).replace(',', '.'); if (v === null || v === '' || isNaN(x)) return false; return r.op === '>=' ? v >= x : r.op === '<=' ? v <= x : Math.abs(v - x) < 1e-9; }
+  if (t === 'text') { const hay = [].concat(v || []).join(' | ').toLowerCase(), has = hay.includes(String(r.v).trim().toLowerCase()); return r.op === 'not' ? !has : has; }
+  return v === r.v;
+}
+const hasRules = (c) => !!(c.rules && c.rules.length);
+const rulesOk = (c, f) => !hasRules(c) || (c.any ? c.rules.some((r) => ruleOk(f, r)) : c.rules.every((r) => ruleOk(f, r)));
+const themed = (c) => !!((c.kw && c.kw.length) || aiOn(c));
+
+/* automatic verdict: {s:'yes'|'maybe', why} or null */
+function auto(c, f) {
+  if (c.kind && c.kind !== 'any' && c.kind !== f.kind) return null;
+  if (!rulesOk(c, f)) return null;
+  if (!themed(c)) return hasRules(c) ? { s: 'yes', why: 'підходить за умовами' } : null;
   const { meta, plot } = signals(f);
-  if (c._ex && (meta.some((t) => c._ex.test(t)) || (c.plot && c._ex.test(plot)))) return null;
-  const hit = meta.find((t) => c._kw.test(t));
-  if (hit) return hit;
-  return c.plot && c._kw.test(plot) ? 'опис' : null;
+  if (c._ex && meta.some((t) => c._ex.test(t))) return null;
+  const known = aiOn(c) && f.ai && f.ai.c && f.ai.c[c.id];
+  const a = known ? f.ai.r[c.id] : null;
+  const hit = c._kw && meta.find((t) => c._kw.test(t));
+  if (hit) return known && !a ? { s: 'maybe', why: `тема «${hit}», але Claude вважає, що фільм не про це` } : { s: 'yes', why: a ? 'Claude: ' + a.why : `тема «${hit}»` };
+  if (a) return { s: a.f === 'yes' ? 'yes' : 'maybe', why: 'Claude: ' + a.why };
+  if (c._kw && c.plot && c._kw.test(plot) && !(c._ex && c._ex.test(plot))) return { s: 'maybe', why: 'ключове слово в описі' };
+  return null;
 }
 function colState(f, c) {
   const m = f.cols || {};
   if ((m.add || []).includes(c.id)) return 'manual';
-  if (!autoWhy(c, f)) return null;
-  return (m.rm || []).includes(c.id) ? 'removed' : 'auto';
+  const a = auto(c, f); if (!a) return null;
+  if ((m.rm || []).includes(c.id)) return a.s === 'yes' ? 'removed' : 'dismissed';
+  return a.s === 'yes' ? 'auto' : 'maybe';
 }
 const inCol = (f, c) => { const s = colState(f, c); return s === 'manual' || s === 'auto'; };
 const colById = (id) => COLS.find((c) => c.id === id);
 const inUi = (n) => n + ' у колекції';
+const pending = () => films.flatMap((f) => COLS.filter((c) => colState(f, c) === 'maybe').map((c) => ({ f, c, why: auto(c, f).why })));
 async function loadCols() {
   try { const d = await api('/meta/collections'); if (d && Array.isArray(d.list)) COLS = d.list.map(compile); } catch (e) { console.error(e); }
 }
@@ -143,53 +186,127 @@ async function loadSignals() {
   for (let i = 0; i < ids.length; i += 100) { try { Object.assign(SIG, await api('/msignals?ids=' + ids.slice(i, i + 100).join(','))); } catch (e) { console.error(e); } }
   if (ids.length) { renderAll(); if ($('#f-sheet').open && cur) openSheet(cur.id); }
 }
-async function saveCols() { await api('/meta/collections', 'PUT', { v: 1, list: COLS.map(({ _kw, _ex, ...c }) => c) }); }
+async function saveCols() { await api('/meta/collections', 'PUT', { v: 2, list: COLS.map(({ _kw, _ex, ...c }) => c) }); }
+
+/* Claude sorts films into collections (Worker /classify, owner only) */
+async function runClassify(force) {
+  if (!isOwner() || clsBusy || !WORKER) return;
+  const cols = COLS.filter(aiOn).map((c) => ({ id: c.id, name: c.name, desc: c.desc || '' }));
+  if (!cols.length) return;
+  clsBusy = true;
+  try {
+    for (let guard = 0; guard < 60; guard++) {
+      const r = await api('/classify', 'POST', { cols, force: !!force && guard === 0 });
+      const got = Object.entries(r.done || {});
+      for (const [id, ai] of got) { const f = films.find((x) => x.id === +id); if (f) f.ai = ai; }
+      clsMsg = r.left ? `Claude розбирає фільми по колекціях… лишилось ${r.left}` : '';
+      if (got.length || !r.left) { renderCols(); renderList(); if ($('#f-sheet').open && cur && r.done[cur.id]) openSheet(cur.id); }
+      if (!r.left || !got.length) break;
+    }
+  } catch (e) {
+    console.error(e);
+    clsMsg = /no-key|bad-key/.test(e.message) ? 'Claude ще не підключено: у Worker немає ключа ANTHROPIC_API_KEY. Поки працюють ключові слова й умови.' : 'Claude не зміг розібрати фільми: ' + e.message;
+    renderCols();
+  }
+  clsBusy = false;
+}
+
+function srcText(c) {
+  const p = [];
+  if (aiOn(c)) p.push('Claude за змістом');
+  if (c.kw && c.kw.length) p.push('ключові слова');
+  if (hasRules(c)) p.push((c.any ? 'будь-яка з умов' : 'усі умови') + ` (${c.rules.length})`);
+  return p.length ? 'автоматично: ' + p.join(' + ') + ' · ручні правки важливіші' : 'лише ручна колекція';
+}
 function renderCols() {
   const own = isOwner();
   const rows = COLS.map((c) => ({ c, items: films.filter((f) => inCol(f, c)).sort((a, b) => b.s - a.s) })).filter((x) => x.items.length || own);
   if (ui.col !== 'all' && !colById(ui.col)) ui.col = 'all';
-  const active = colById(ui.col);
-  $('#f-cols').innerHTML = !rows.length && !own ? '' : `<div class="colsh"><h2>Колекції</h2>${own ? '<button class="btn sm gl" type="button" data-fa="colnew">+ Нова колекція</button>' : ''}</div>
+  const active = colById(ui.col), pend = own ? pending().length : 0;
+  $('#f-cols').innerHTML = !rows.length && !own ? '' : `<div class="colsh"><h2>Колекції</h2>${pend ? `<button class="btn sm" type="button" data-fa="inbox">Перевірити · ${pend}</button>` : ''}${own ? '<button class="btn sm gl" type="button" data-fa="colnew">+ Нова колекція</button>' : ''}</div>
+${own && clsMsg ? `<p class="delta" style="margin:-6px 0 12px">${esc(clsMsg)}</p>` : ''}
 <div class="colrow" role="list">${rows.map(({ c, items }) => `<button type="button" role="listitem" class="ctile${ui.col === c.id ? ' on' : ''}" data-fcol="${esc(c.id)}" style="--ch:${+c.hue || 0}" aria-pressed="${ui.col === c.id}"><span class="cstack">${items.slice(0, 3).map((f) => `<img src="${esc(cover(f))}" alt="" loading="lazy">`).join('') || '<i></i>'}</span><b>${esc(c.name)}</b><small>${items.length ? inUi(items.length) : 'поки порожньо'}</small></button>`).join('')}</div>
-${active ? `<div class="colbar"><span><b>${esc(active.name)}</b> · ${active.kw && active.kw.length ? 'автоматично за темами, жанрами' + (active.plot ? ' й описом' : '') + ' + ручні правки' : 'лише ручна колекція'}</span>${own ? '<button class="btn sm gl" type="button" data-fa="coledit">Налаштувати</button>' : ''}<button class="btn sm gl" type="button" data-fa="colclear">Показати все</button></div>` : ''}`;
+${active ? `<div class="colbar"><span><b>${esc(active.name)}</b> · ${esc(srcText(active))}</span>${own ? '<button class="btn sm gl" type="button" data-fa="coledit">Налаштувати</button>' : ''}<button class="btn sm gl" type="button" data-fa="colclear">Показати все</button></div>` : ''}`;
 }
+const SLBL = { auto: 'авто', manual: 'вручну', maybe: 'можливо', removed: 'прибрано', dismissed: 'відхилено' };
 function colSection(f) {
   const own = isOwner();
-  const st = COLS.map((c) => ({ c, s: colState(f, c), why: autoWhy(c, f) }));
+  const st = COLS.map((c) => { const a = auto(c, f); return { c, s: colState(f, c), why: a ? a.why : '' }; });
   const inn = st.filter((x) => x.s === 'auto' || x.s === 'manual');
   if (!own && !inn.length) return '';
-  const label = (x) => (x.s === 'auto' ? 'авто' : x.s === 'manual' ? 'вручну' : x.s === 'removed' ? 'прибрано' : '');
-  const tip = (x) => (x.why ? `Правило спрацювало на: ${x.why}` : '');
+  const on = (x) => x.s === 'auto' || x.s === 'manual';
   if (own && colEdit) {
-    return `<div><p class="sec">Колекції — натисни, щоб додати чи прибрати. Ручне рішення важливіше за автоматику</p><div class="cchips">${st.map((x) => `<button type="button" class="cchip${x.s === 'auto' || x.s === 'manual' ? '' : ' off'}${x.s === 'removed' ? ' rm' : ''}" data-fa="coltog" data-c="${esc(x.c.id)}" aria-pressed="${x.s === 'auto' || x.s === 'manual'}" title="${esc(tip(x))}">${esc(x.c.name)}${label(x) ? `<small>${label(x)}</small>` : ''}</button>`).join('')}</div><div class="acts" style="margin-top:10px"><button class="btn sm" type="button" data-fa="colfix">Готово</button></div></div>`;
+    return `<div><p class="sec">Колекції — натисни, щоб додати чи прибрати. Твоє рішення важливіше за автоматику</p><div class="cchips">${st.map((x) => `<button type="button" class="cchip${on(x) ? '' : ' off'}${x.s === 'removed' ? ' rm' : ''}" data-fa="coltog" data-c="${esc(x.c.id)}" aria-pressed="${on(x)}" title="${esc(x.why)}">${esc(x.c.name)}${SLBL[x.s] ? `<small>${SLBL[x.s]}</small>` : ''}</button>`).join('')}</div><div class="acts" style="margin-top:10px"><button class="btn sm" type="button" data-fa="colfix">Готово</button></div></div>`;
   }
-  return `<div><p class="sec">Колекції</p><div class="cchips">${inn.map((x) => `<button type="button" class="cchip" data-fcol="${esc(x.c.id)}" title="${esc(tip(x))}">${esc(x.c.name)}<small>${label(x)}</small></button>`).join('')}${!inn.length ? '<span style="color:var(--mute);font-size:14px">Поки ні в одній</span>' : ''}${own ? '<button type="button" class="cchip off" data-fa="colfix">Змінити</button>' : ''}</div></div>`;
+  const maybe = own ? st.filter((x) => x.s === 'maybe') : [];
+  return `<div><p class="sec">Колекції</p><div class="cchips">${inn.map((x) => `<button type="button" class="cchip" data-fcol="${esc(x.c.id)}" title="${esc(x.why)}">${esc(x.c.name)}<small>${SLBL[x.s]}</small></button>`).join('')}${!inn.length ? '<span style="color:var(--mute);font-size:14px">Поки ні в одній</span>' : ''}${own ? '<button type="button" class="cchip off" data-fa="colfix">Змінити</button>' : ''}</div>
+${inn.filter((x) => x.why && x.s === 'auto').map((x) => `<p class="delta" style="margin-top:6px"><b>${esc(x.c.name)}</b> — ${esc(x.why)}</p>`).join('')}
+${maybe.map((x) => `<div class="inr" style="margin-top:8px"><div><b>Можливо, «${esc(x.c.name)}»?</b><small>${esc(x.why)}</small></div><button class="btn sm" type="button" data-fa="inyes" data-id="${f.id}" data-c="${esc(x.c.id)}">Так</button><button class="btn sm gl" type="button" data-fa="inno" data-id="${f.id}" data-c="${esc(x.c.id)}">Ні</button></div>`).join('')}</div>`;
+}
+/* manual decisions (saved on the film) */
+async function decide(f, c, yes) {
+  const prev = JSON.stringify(f.cols || null);
+  const m = (f.cols = { add: ((f.cols || {}).add || []).filter((y) => y !== c.id), rm: ((f.cols || {}).rm || []).filter((y) => y !== c.id) });
+  const a = auto(c, f);
+  if (yes && !(a && a.s === 'yes')) m.add.push(c.id);
+  if (!yes && a) m.rm.push(c.id);
+  try { await save(f); } catch (e) { f.cols = JSON.parse(prev); toast('Не вдалося зберегти: ' + e.message); }
+  renderCols(); renderList();
+}
+function renderInbox() {
+  const list = pending();
+  $('#f-inl').innerHTML = list.length ? list.map(({ f, c, why }) => `<div class="inr"><img src="${esc(cover(f))}" alt=""><div><b>${esc(f.t)}${f.year ? ` <span style="color:var(--mute);font-weight:500">${f.year}</span>` : ''}</b><small>→ ${esc(c.name)} · ${esc(why)}</small></div><button class="btn sm" type="button" data-fa="inyes" data-id="${f.id}" data-c="${esc(c.id)}">Так</button><button class="btn sm gl" type="button" data-fa="inno" data-id="${f.id}" data-c="${esc(c.id)}">Ні</button></div>`).join('') : '<p class="empty" style="padding:24px 0">Усе перевірено.</p>';
 }
 
 /* collection editor */
-let colEditing = null, colArmed = false;
+let colEditing = null, colArmed = false, rulesDraft = [];
 const CF = $('#f-colf');
 $('#fc-kind').innerHTML = [['any', 'Фільми й серіали'], ['film', 'Лише фільми'], ['series', 'Лише серіали']].map(([v, l]) => `<label><input type="radio" name="kind" value="${v}"><span>${l}</span></label>`).join('');
 const splitKw = (v) => v.split(/[,;\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean).slice(0, 80);
-function draftCol() { return compile({ id: colEditing ? colEditing.id : 'c' + Date.now().toString(36), name: CF.n.value.trim(), hue: +CF.hue.value, kw: splitKw(CF.kw.value), ex: splitKw(CF.ex.value), plot: CF.plot.checked, kind: CF.kind.value }); }
+const ruleValid = (r) => RF[r.f] && String(r.v ?? '').trim() !== '';
+function renderRules() {
+  $('#fc-rules').innerHTML = rulesDraft.map((r, i) => {
+    const t = RF[r.f][1];
+    const val = ENUMV[t] ? `<select class="sel" data-ri="${i}" data-rk="v" aria-label="Значення">${ENUMV[t].map(([v, l]) => `<option value="${v}"${r.v === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`
+      : `<input class="sel" data-ri="${i}" data-rk="v" value="${esc(r.v ?? '')}" ${t === 'num' ? 'inputmode="decimal" placeholder="число"' : 'placeholder="текст"'} aria-label="Значення">`;
+    return `<div class="rrow"><select class="sel" data-ri="${i}" data-rk="f" aria-label="Поле">${Object.entries(RF).map(([k, [l]]) => `<option value="${k}"${r.f === k ? ' selected' : ''}>${l}</option>`).join('')}</select><select class="sel" data-ri="${i}" data-rk="op" aria-label="Умова">${OPS[t].map(([v, l]) => `<option value="${esc(v)}"${r.op === v ? ' selected' : ''}>${l}</option>`).join('')}</select>${val}<button class="btn sm gl" type="button" data-fa="ruledel" data-ri="${i}" aria-label="Прибрати умову">✕</button></div>`;
+  }).join('');
+  $('#fc-any').hidden = rulesDraft.length < 2;
+}
+function draftCol() {
+  return compile({ id: colEditing ? colEditing.id : 'c' + Date.now().toString(36), name: CF.n.value.trim(), hue: +CF.hue.value, ai: CF.ai.checked, desc: CF.desc.value.trim().slice(0, 300),
+    kw: splitKw(CF.kw.value), ex: splitKw(CF.ex.value), plot: CF.plot.checked, kind: CF.kind.value, rules: rulesDraft.filter(ruleValid).map((r) => ({ ...r })), any: CF.any.value === 'any' });
+}
 function preview() {
   const c = draftCol();
   $('#fc-sw').style.background = `hsl(${c.hue} 60% 45%)`;
-  const rows = films.map((f) => ({ f, s: colState(f, c), why: autoWhy(c, f) })).filter((x) => x.s);
-  const inn = rows.filter((x) => x.s !== 'removed');
-  $('#fc-cnt').textContent = inn.length ? inUi(inn.length) : 'поки нічого не підходить';
-  $('#fc-prev').innerHTML = rows.map((x) => `<div class="${x.s === 'removed' ? 'rm' : ''}"><span>${esc(x.f.t)}</span><small>${x.s === 'manual' ? 'додано вручну' : x.s === 'removed' ? 'прибрано вручну' : 'авто · ' + esc(x.why)}</small></div>`).join('') || '<p class="delta">Додай ключові слова або додавай фільми вручну з їхніх карток.</p>';
+  $('#fc-descw').hidden = !c.ai;
+  const rows = films.map((f) => ({ f, s: colState(f, c), a: auto(c, f) })).filter((x) => x.s);
+  const inn = rows.filter((x) => x.s === 'auto' || x.s === 'manual');
+  const fresh = c.ai && (!colEditing || colEditing.name !== c.name || (colEditing.desc || '') !== c.desc || !aiOn(colEditing));
+  $('#fc-cnt').textContent = (inn.length ? inUi(inn.length) : 'поки нічого') + (fresh ? ' · Claude перерозбере фільми після збереження' : '');
+  const lbl = (x) => (x.s === 'manual' ? 'додано вручну' : x.s === 'removed' ? 'прибрано вручну' : x.s === 'dismissed' ? 'відхилено' : (x.s === 'maybe' ? 'можливо · ' : '') + x.a.why);
+  $('#fc-prev').innerHTML = rows.map((x) => `<div class="${x.s === 'removed' || x.s === 'dismissed' ? 'rm' : ''}"><span>${esc(x.f.t)}</span><small>${esc(lbl(x))}</small></div>`).join('') || '<p class="delta">Увімкни Claude, додай ключові слова чи умови — або додавай фільми вручну з їхніх карток.</p>';
 }
 function openCol(c) {
   colEditing = c || null; colArmed = false; CF.reset();
   $('#fc-h').textContent = c ? 'Налаштувати колекцію' : 'Нова колекція';
-  CF.n.value = c ? c.name : ''; CF.kw.value = c ? (c.kw || []).join(', ') : ''; CF.ex.value = c ? (c.ex || []).join(', ') : '';
+  CF.n.value = c ? c.name : ''; CF.ai.checked = c ? aiOn(c) : true; CF.desc.value = c ? c.desc || '' : '';
+  CF.kw.value = c ? (c.kw || []).join(', ') : ''; CF.ex.value = c ? (c.ex || []).join(', ') : '';
   CF.plot.checked = !!(c && c.plot); CF.kind.value = (c && c.kind) || 'any'; CF.hue.value = c ? c.hue : Math.floor(Math.random() * 360);
+  CF.any.value = c && c.any ? 'any' : 'all';
+  rulesDraft = c && c.rules ? c.rules.map((r) => ({ ...r })) : []; renderRules();
   $('#fc-del').hidden = !c; $('#fc-del').textContent = 'Видалити колекцію'; $('#fc-del').classList.remove('danger'); $('#fc-err').textContent = '';
   preview(); $('#f-cold').showModal(); CF.n.focus();
 }
-CF.addEventListener('input', preview);
-CF.addEventListener('change', preview);
+function ruleInput(e) {
+  const el = e.target.closest('[data-rk]'); if (!el) return false;
+  const r = rulesDraft[+el.dataset.ri]; r[el.dataset.rk] = el.value;
+  if (el.dataset.rk === 'f') { const t = RF[r.f][1]; r.op = OPS[t][0][0]; r.v = ENUMV[t] ? ENUMV[t][0][0] : ''; renderRules(); }
+  return true;
+}
+CF.addEventListener('input', (e) => { if (!(e.target.tagName === 'SELECT' && e.target.dataset.rk)) ruleInput(e); preview(); });
+CF.addEventListener('change', (e) => { if (e.target.tagName === 'SELECT' && e.target.dataset.rk) ruleInput(e); preview(); });
 CF.addEventListener('submit', async (e) => {
   e.preventDefault(); if (!isOwner()) return;
   const c = draftCol(); if (!c.name) { $('#fc-err').textContent = 'Вкажи назву.'; CF.n.focus(); return; }
@@ -197,6 +314,7 @@ CF.addEventListener('submit', async (e) => {
   if (colEditing) COLS[COLS.indexOf(colEditing)] = c; else COLS.push(c);
   try { await saveCols(); } catch (err) { COLS = prev; $('#fc-err').textContent = 'Не вдалося зберегти: ' + err.message; return; }
   $('#f-cold').close(); ui.col = c.id; renderAll(); toast(colEditing ? 'Колекцію оновлено' : `Колекцію «${c.name}» створено`);
+  if (c.ai) runClassify();
 });
 
 /* ---------- generative posters (fallback) ---------- */
@@ -491,7 +609,7 @@ async function commit(f, mutate, msg, ic) {
   try { await save(f); } catch (err) { Object.assign(f, JSON.parse(snap)); norm(f); return fail(err); }
   afterChange(f, msg, ic);
 }
-const OWN = new Set(['colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
+const OWN = new Set(['inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-fa],[data-fset],[data-fopen],[data-fsug],[data-fcol]'); if (!b) return;
   if (b.dataset.fcol) { const id = b.dataset.fcol; ui.col = ui.col === id && !b.closest('#f-shin') ? 'all' : id; if ($('#f-sheet').open) $('#f-sheet').close(); renderCols(); renderList(); $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); return; }
@@ -514,16 +632,19 @@ document.addEventListener('click', async (e) => {
   else if (a === 'colfix' && f) { colEdit = !colEdit; openSheet(f.id); }
   else if (a === 'coltog' && f) {
     const c = colById(b.dataset.c); if (!c) return;
-    const s = colState(f, c), why = autoWhy(c, f);
-    await commit(f, (x) => {
-      const m = (x.cols = { add: [...((x.cols || {}).add || [])], rm: [...((x.cols || {}).rm || [])] });
-      const drop = (arr, id) => arr.filter((y) => y !== id);
-      if (s === 'manual') { m.add = drop(m.add, c.id); if (why) m.rm.push(c.id); }
-      else if (s === 'auto') m.rm.push(c.id);
-      else if (s === 'removed') m.rm = drop(m.rm, c.id);
-      else m.add.push(c.id);
-    }, s === 'manual' || s === 'auto' ? `Прибрано з «${c.name}»` : `Додано в «${c.name}»`);
+    const s = colState(f, c), on = s === 'manual' || s === 'auto';
+    await decide(f, c, !on); openSheet(f.id); toast(on ? `Прибрано з «${c.name}»` : `Додано в «${c.name}»`);
   }
+  else if (a === 'inyes' || a === 'inno') {
+    const x = films.find((y) => y.id === +b.dataset.id), c = colById(b.dataset.c); if (!x || !c) return;
+    await decide(x, c, a === 'inyes');
+    if ($('#f-inb').open) { renderInbox(); if (!pending().length) setTimeout(() => $('#f-inb').open && $('#f-inb').close(), 700); }
+    if ($('#f-sheet').open && cur === x) openSheet(x.id);
+    toast(a === 'inyes' ? `Додано в «${c.name}»` : 'Більше не пропонуватиму');
+  }
+  else if (a === 'inbox') { renderInbox(); $('#f-inb').showModal(); }
+  else if (a === 'ruleadd') { rulesDraft.push({ f: 'year', op: '>=', v: '' }); renderRules(); preview(); const r = $('#fc-rules').lastElementChild; if (r) r.querySelector('input,select:last-of-type').focus(); }
+  else if (a === 'ruledel') { rulesDraft.splice(+b.dataset.ri, 1); renderRules(); preview(); }
   else if (a === 'tagadd') {
     const inp = $('#fe-tag'), t = inp.value.trim().replace(/\s+/g, ' ').slice(0, 30); if (!t) return;
     const ex = [...F.querySelectorAll('[name=tags]')].find((c) => c.value.toLowerCase() === t.toLowerCase());
@@ -593,7 +714,7 @@ $('#f-file').addEventListener('change', async (e) => {
 });
 $('#fe-tag').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#fe-tagb').click(); } });
 $('#f-tag').addEventListener('change', (e) => { ui.tag = e.target.value; renderList(); });
-for (const d of [$('#f-sheet'), $('#f-ed'), $('#f-cold')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+for (const d of [$('#f-sheet'), $('#f-ed'), $('#f-cold'), $('#f-inb')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 $('#f-q').addEventListener('input', (e) => { ui.q = e.target.value; if (ui.q && $('#f-collection').getBoundingClientRect().top > innerHeight * .6) $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); renderList(); });
 $('#f-n').addEventListener('change', (e) => { ui.n = e.target.value; renderList(); });
 $('#f-w').addEventListener('change', (e) => { ui.w = e.target.value; renderList(); });
@@ -704,8 +825,8 @@ const stage = (() => {
 
 /* ---------- start ---------- */
 if (sb) {
-  sb.auth.getSession().then(({ data }) => { me = data.session ? data.session.user : null; if (loaded) renderAll(); });
-  sb.auth.onAuthStateChange((_ev, s) => { const was = isOwner(); me = s ? s.user : null; if (was !== isOwner() && loaded) { if ($('#f-sheet').open && cur) openSheet(cur.id); renderAll(); } });
+  sb.auth.getSession().then(({ data }) => { me = data.session ? data.session.user : null; if (loaded) { renderAll(); runClassify(); } });
+  sb.auth.onAuthStateChange((_ev, s) => { const was = isOwner(); me = s ? s.user : null; if (was !== isOwner() && loaded) { if ($('#f-sheet').open && cur) openSheet(cur.id); renderAll(); runClassify(); } });
 }
 applyHall();
 }

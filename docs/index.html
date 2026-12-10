@@ -207,6 +207,13 @@ span.sc{cursor:default}
 .cprev div{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:8px 12px;border-radius:10px;background:var(--s1)}
 .cprev div.rm span{text-decoration:line-through;color:var(--mute)}.cprev small{color:var(--mute);text-align:right}
 .tagadd{display:flex;gap:8px;margin-top:8px}.tagadd .sel{flex:1}
+.inl{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto}
+.inr{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:var(--s1);border:1px solid var(--ln)}
+.inr img{width:40px;height:60px;object-fit:cover;border-radius:6px;flex:none}
+.inr>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}.inr small{color:var(--mute);font-size:13px}
+.rules{display:flex;flex-direction:column;gap:8px}.rules:empty{display:none}
+.rrow{display:grid;grid-template-columns:1.3fr 1fr 1fr auto;gap:8px;align-items:center}
+@media (max-width:560px){.rrow{grid-template-columns:1fr 1fr}.rrow .sel:first-child{grid-column:1/-1}}
 .plot{margin:0;color:#D4D4D8;font-size:15px;line-height:1.6}
 @media (max-width:900px){.hero .wrap{grid-template-columns:minmax(0,1fr);min-height:0}.stage{height:420px;order:-1}.srch{display:none}.li{grid-template-columns:52px minmax(0,1fr) 56px}.li .hide{display:none}}
 @media (max-width:560px){.msrow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.msrow .ck.small{grid-column:1/-1}form.ed{grid-template-columns:minmax(0,1fr);padding:20px}.shhead{grid-template-columns:110px minmax(0,1fr)}.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 14px}.bar h2{width:100%}.mini{grid-template-columns:minmax(0,1fr)}}
@@ -331,15 +338,26 @@ span.sc{cursor:default}
 <button class="x" type="button" data-fa="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 <h3 id="fc-h">Нова колекція</h3>
 <div class="f w"><label for="fc-n">Назва</label><div class="row" style="flex-wrap:nowrap"><span id="fc-sw" style="width:20px;height:20px;border-radius:6px;flex:none"></span><input class="sel" id="fc-n" name="n" maxlength="40" placeholder="Наприклад, Військові" style="flex:1"></div></div>
-<div class="f w"><label for="fc-kw">Додавати автоматично, якщо в темах, жанрах чи країні є…</label><textarea class="sel" id="fc-kw" name="kw" rows="3" style="height:auto;padding:12px" placeholder="war, military, військ, війн"></textarea><small style="color:var(--mute);font-size:13px">Через кому, англійською й українською. Слово шукається з початку: «військ» знайде «військовий». Порожньо — колекцію наповнюєш лише вручну, з карток фільмів.</small></div>
-<div class="f w"><label for="fc-ex">…але не додавати, якщо є</label><input class="sel" id="fc-ex" name="ex" placeholder="star wars"></div>
-<label class="f w" style="flex-direction:row;align-items:center;gap:10px;font-weight:500;color:var(--ink)"><input type="checkbox" name="plot" style="width:20px;height:20px;accent-color:var(--ink);flex:none">Шукати також в описі фільму (більше збігів, але й більше випадкових)</label>
+<p class="sec f w" style="margin:6px 0 -4px">Тема — що сюди потрапляє</p>
+<label class="f w" style="flex-direction:row;align-items:center;gap:10px;font-weight:500;color:var(--ink)"><input type="checkbox" name="ai" style="width:20px;height:20px;accent-color:var(--ink);flex:none">Claude розбирає фільми за змістом</label>
+<div class="f w" id="fc-descw"><label for="fc-desc">Підказка для Claude: що входить у колекцію</label><textarea class="sel" id="fc-desc" name="desc" rows="2" maxlength="300" style="height:auto;padding:12px" placeholder="фільми про війну, армію, бойові дії й військових"></textarea><small style="color:var(--mute);font-size:13px">Певне Claude додає саме, сумнівне потрапляє в «Перевірити». Розбір одного фільму коштує менше цента з твоїх API-кредитів і робиться один раз.</small></div>
+<div class="f w"><label for="fc-kw">Ключові слова в темах, жанрах і країні (миттєво, без Claude)</label><textarea class="sel" id="fc-kw" name="kw" rows="2" style="height:auto;padding:12px" placeholder="war, military, військ, війн"></textarea><small style="color:var(--mute);font-size:13px">Через кому, англійською й українською. Слово шукається з початку: «військ» знайде «військовий». Якщо Claude не згоден зі збігом, фільм піде на перевірку.</small></div>
+<div class="f w"><label for="fc-ex">Не додавати, якщо є</label><input class="sel" id="fc-ex" name="ex" placeholder="star wars"></div>
+<label class="f w" style="flex-direction:row;align-items:center;gap:10px;font-weight:500;color:var(--ink)"><input type="checkbox" name="plot" style="width:20px;height:20px;accent-color:var(--ink);flex:none">Шукати ключові слова й в описі (такі збіги підуть на перевірку)</label>
+<p class="sec f w" style="margin:6px 0 -4px">Умови</p>
+<div class="f w"><div id="fc-rules" class="rules"></div><div class="row" style="gap:8px"><button class="btn sm gl" type="button" data-fa="ruleadd">+ Умова</button><label for="fc-any" class="vh">Як поєднувати умови</label><select class="sel" id="fc-any" name="any" style="width:auto" hidden><option value="all">мають виконуватись усі</option><option value="any">достатньо будь-якої</option></select></div><small style="color:var(--mute);font-size:13px">Наприклад: «Рік не менше 1990» і «Рік не більше 1999» — колекція «90-ті». З темою умови звужують її: «Військові» + «Рік не менше 2022». Без теми колекцію наповнюють лише умови.</small></div>
 <fieldset class="f w"><legend>Що входить</legend><div class="ch" id="fc-kind"></div></fieldset>
 <div class="f w"><label for="fc-hue">Колір</label><input id="fc-hue" name="hue" type="range" min="0" max="359" style="accent-color:var(--ink);height:44px"></div>
 <div class="f w"><p class="sec" style="margin:0">Зараз у колекції: <span id="fc-cnt" style="color:var(--ink)"></span></p><div class="cprev" id="fc-prev"></div></div>
 <p class="err" id="fc-err" role="alert"></p>
 <div class="fa"><button class="btn gl" type="button" id="fc-del" data-fa="coldel" style="margin-right:auto">Видалити колекцію</button><button class="btn gl" type="button" data-fa="close">Скасувати</button><button class="btn" type="submit">Зберегти</button></div>
 </form></dialog>
+<dialog class="dlg" id="f-inb"><div class="ed" style="padding:28px;position:relative">
+<button class="x" type="button" data-fa="close" aria-label="Закрити"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+<h3 style="margin:0 48px 8px 0;font-size:24px;font-weight:800;letter-spacing:-.03em">Перевірити пропозиції</h3>
+<p class="delta" style="margin:0 0 14px">Тут фільми, щодо яких автоматика не впевнена. «Так» додає фільм у колекцію, «Ні» — і більше не пропонує. Рішення можна змінити в картці фільму.</p>
+<div class="inl" id="f-inl"></div>
+</div></dialog>
 <input type="file" id="f-file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">
 <input type="file" id="file" accept="image/png,image/jpeg,image/webp" class="vh" tabindex="-1">
 <div class="toast" id="toast" role="status" aria-live="polite"></div>

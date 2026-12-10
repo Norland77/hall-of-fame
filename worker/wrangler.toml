@@ -26,3 +26,5 @@ database_id = "ca52c8a6-fb19-4819-9e6d-974b04f9ba79"
 #   npx wrangler secret put TWITCH_CLIENT_ID
 #   npx wrangler secret put TWITCH_CLIENT_SECRET
 #   npx wrangler secret put SUPABASE_KEY      (publishable / anon ключ)
+#   npx wrangler secret put OMDB_KEY          (оцінки IMDb, omdbapi.com)
+#   npx wrangler secret put ANTHROPIC_API_KEY (Claude розкладає фільми по колекціях)

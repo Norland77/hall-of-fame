@@ -1,3 +1,6 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { z } from 'zod';
 // Зал слави — Cloudflare Worker.
 //   GET /search?q=назва   → пошук гри в IGDB (назва, рік, платформи, id обкладинки)
 //   GET /img/<image_id>   → обкладинка з IGDB з CORS-заголовками (для сторінки і 3D-сцени)
@@ -6,6 +9,7 @@
 //   GET /mratings?ids=tt… → IMDb, Metascore, Rotten Tomatoes, нагороди (OMDb, кеш на добу)
 //   GET /ginfo?ids=1,2    → ігри з IGDB: оцінка критиків і гравців, розробник, жанри, час проходження
 //   GET /msignals?ids=tt… → теми й жанри з Wikidata (для автоколекцій), одним запитом
+//   POST /classify        → Claude розкладає фільми по колекціях (лише власник, ключ ANTHROPIC_API_KEY)
 //   GET|PUT /meta/<key>   → налаштування (напр. колекції кінозалу), запис лише власник
 //   GET /films            → усі фільми (публічно, Cloudflare D1)
 //   POST /films, PUT|DELETE /films/<id> → лише власник (перевірка токена Supabase)
@@ -24,6 +28,7 @@ export default {
     try {
       if (url.pathname === '/films' || url.pathname.startsWith('/films/')) return await films(request, url, env, cors);
       if (url.pathname.startsWith('/meta/')) return await meta(request, url, env, cors);
+      if (url.pathname === '/classify' && request.method === 'POST') return await classify(request, env, ctx, cors);
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
       if (url.pathname === '/msearch') return await msearch(url, ctx, cors);
       if (url.pathname === '/mdetail') return await mdetail(url, ctx, cors);
@@ -300,7 +305,13 @@ async function ginfo(url, env, ctx, cors) {
 async function msignals(url, ctx, cors) {
   const ids = [...new Set((url.searchParams.get('ids') || '').split(',').filter((x) => /^tt\d{4,10}$/.test(x)))].sort().slice(0, 100);
   if (!ids.length) return json({}, 200, cors);
-  const out = await cached('msignals?ids=' + ids.join(','), 86400, ctx, async () => {
+  const out = await signalsFor(ids, ctx);
+  return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
+}
+function signalsFor(ids, ctx) {
+  ids = [...new Set(ids)].sort();
+  if (!ids.length) return Promise.resolve({});
+  return cached('msignals?ids=' + ids.join(','), 86400, ctx, async () => {
     const sparql = `SELECT ?id (GROUP_CONCAT(DISTINCT ?sl;separator="|") AS ?subj) (GROUP_CONCAT(DISTINCT ?gl;separator="|") AS ?gen) WHERE { VALUES ?id { ${ids.map((x) => `"${x}"`).join(' ')} } ?f wdt:P345 ?id. OPTIONAL{?f wdt:P921 ?s. ?s rdfs:label ?sl FILTER(lang(?sl)="en")} OPTIONAL{?f wdt:P136 ?g. ?g rdfs:label ?gl FILTER(lang(?gl)="en")} } GROUP BY ?id`;
     let wd = await wikidata(sparql);
     if (!wd || wd.err) wd = await wikidata(sparql);
@@ -312,7 +323,6 @@ async function msignals(url, ctx, cors) {
     }
     return res;
   }).catch(() => ({}));
-  return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
 }
 
 /* ---------- Налаштування (D1, таблиця meta) ---------- */
@@ -331,4 +341,102 @@ async function meta(request, url, env, cors) {
   try { const d = JSON.parse(text); if (!d || typeof d !== 'object') throw 0; } catch (e) { return json({ error: 'Некоректні дані' }, 400, cors); }
   await D.prepare('INSERT INTO meta (k, doc) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET doc = excluded.doc, updated_at = CURRENT_TIMESTAMP').bind(key, text).run();
   return json({ ok: true }, 200, cors);
+}
+
+/* ---------- Claude: розбір фільмів по колекціях ---------- */
+const CLASSIFY_MODEL = 'claude-opus-5-5';
+const PER_CALL = 8;      // фільмів в одному запиті до Claude
+const PER_REQUEST = 16;  // фільмів за один виклик /classify (решту сторінка дошле наступним)
+async function hashStr(t) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return [...new Uint8Array(d)].slice(0, 8).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function classify(request, env, ctx, cors) {
+  if (!(await isOwner(request, env))) return json({ error: 'Потрібно увійти як власник залу' }, 401, cors);
+  if (!env.ANTHROPIC_API_KEY) return json({ error: 'no-key' }, 503, cors);
+  let body;
+  try { body = JSON.parse(await request.text()); } catch (e) { return json({ error: 'Некоректні дані' }, 400, cors); }
+  const cols = (Array.isArray(body.cols) ? body.cols : [])
+    .filter((c) => c && typeof c.id === 'string' && /^[\w-]{1,40}$/.test(c.id) && typeof c.name === 'string')
+    .slice(0, 60)
+    .map((c) => ({ id: c.id, name: c.name.slice(0, 60), desc: String(c.desc || '').slice(0, 300) }));
+  if (!cols.length) return json({ done: {}, left: 0 }, 200, cors);
+  const colH = {};
+  for (const c of cols) colH[c.id] = await hashStr(c.name + '|' + c.desc);
+  const D = await db(env);
+  const { results } = await D.prepare('SELECT id, doc FROM films ORDER BY id').all();
+  const only = Array.isArray(body.ids) && body.ids.length ? new Set(body.ids.map(Number)) : null;
+  // Для кожного фільму — колекції, для яких розбору ще немає або опис колекції змінився.
+  const todo = results.map((r) => ({ id: r.id, doc: JSON.parse(r.doc) }))
+    .filter((r) => !only || only.has(r.id))
+    .map((r) => ({ ...r, stale: cols.filter((c) => body.force || !(r.doc.ai && r.doc.ai.c && r.doc.ai.c[c.id] === colH[c.id])) }))
+    .filter((r) => r.stale.length);
+  const batch = todo.slice(0, PER_REQUEST);
+  if (!batch.length) return json({ done: {}, left: 0 }, 200, cors);
+
+  // Що відомо про кожен фільм: теми й жанри з Wikidata, жанр/країна/опис з OMDb, опис з Вікіпедії.
+  const sig = await signalsFor(batch.map((r) => r.doc.imdb).filter(Boolean), ctx);
+  const om = {};
+  await Promise.all(batch.filter((r) => r.doc.imdb).map(async (r) => { om[r.id] = await omdb(r.doc.imdb, env, ctx).catch(() => null); }));
+  const card = (r) => {
+    const d = r.doc, o = om[r.id] || {}, w = sig[d.imdb] || {};
+    return { id: r.id, title: d.t, kind: d.kind === 'series' ? 'series' : 'film', year: d.year || null, director: d.dir || null,
+      genres: [...new Set([...(d.genres || []), ...(w.gen || []), ...(o.genre ? o.genre.split(', ') : [])])].slice(0, 12),
+      topics: (w.subj || []).slice(0, 15), country: o.country || null,
+      plot: String(d.plot || o.plot || '').slice(0, 900) || null };
+  };
+
+  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
+  const done = {};
+  let errors = 0;
+  for (let i = 0; i < batch.length; i += PER_CALL) {
+    const part = batch.slice(i, i + PER_CALL);
+    const use = cols.filter((c) => part.some((r) => r.stale.includes(c)));
+    const ids = use.map((c) => c.id);
+  const Schema = z.object({ films: z.array(z.object({
+    id: z.number().int(),
+    matches: z.array(z.object({ collection: z.enum(ids), fit: z.enum(['yes', 'maybe']), why: z.string() })),
+  })) });
+  const system = `You sort a person's watched films and TV series into their personal collections.
+Collections (id: name — what belongs there):
+${use.map((c) => `- ${c.id}: ${c.name}${c.desc ? ' — ' + c.desc : ''}`).join('\n')}
+
+For every film you receive, list the collections it belongs to.
+- fit "yes": the collection's theme is central to the film (what it is about, its setting, or its genre), so a viewer browsing that collection would expect to find it.
+- fit "maybe": the theme is clearly present but secondary, or you are unsure. These are shown to the owner for review.
+- Leave out collections that only touch the film in passing. An empty list is fine.
+- Use what you know about the title as well as the data given; the data may be incomplete.
+- "why": one short reason in Ukrainian (up to 12 words), e.g. «історія краху банку Lehman Brothers».
+Return every film id you were given exactly once.`;
+    try {
+      const msg = await client.beta.messages.parse({
+        model: CLASSIFY_MODEL,
+        max_tokens: 16000,
+        output_config: { effort: 'low', format: betaZodOutputFormat(Schema) },
+        betas: ['server-side-fallback-2026-07-01'],
+        fallbacks: 'default',
+        system,
+        messages: [{ role: 'user', content: JSON.stringify(part.map(card)) }],
+      });
+      if (msg.stop_reason === 'refusal' || !msg.parsed_output) { errors++; continue; }
+      const byId = new Map(msg.parsed_output.films.map((f) => [f.id, f.matches]));
+      for (const r of part) {
+        const m = byId.get(r.id); if (!m) { errors++; continue; }
+        const old = r.doc.ai && r.doc.ai.c ? r.doc.ai : { c: {}, r: {} };
+        const res = Object.fromEntries(Object.entries(old.r || {}).filter(([k]) => !ids.includes(k)));
+        for (const x of m) if (ids.includes(x.collection)) res[x.collection] = { f: x.fit, why: x.why.slice(0, 120) };
+        const ai = { at: new Date().toISOString().slice(0, 10), c: { ...old.c, ...Object.fromEntries(use.map((c) => [c.id, colH[c.id]])) }, r: res };
+        // Зберігаємо лише поле ai, не чіпаючи решти документа (власник міг щойно щось змінити).
+        await D.prepare("UPDATE films SET doc = json_set(doc, '$.ai', json(?)) WHERE id = ?").bind(JSON.stringify(ai), r.id).run();
+        done[r.id] = ai;
+      }
+    } catch (e) {
+      errors++;
+      if (e instanceof Anthropic.AuthenticationError) return json({ error: 'bad-key' }, 503, cors);
+      if (e instanceof Anthropic.RateLimitError) break;
+      if (e instanceof Anthropic.APIError) console.error('claude', e.status, e.message);
+      else console.error('classify', e);
+    }
+  }
+  return json({ done, left: todo.length - Object.keys(done).length, errors }, 200, cors);
 }
