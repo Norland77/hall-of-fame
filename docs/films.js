@@ -269,16 +269,24 @@ function srcText(c) {
 function renderCols() {
   const own = isOwner();
   AG = autoGroups();
-  const rows = [...COLS, ...AG].map((c) => ({ c, items: films.filter((f) => inCol(f, c)).sort((a, b) => b.s - a.s) })).filter((x) => x.items.length || (own && !x.c.isAuto));
+  const all = [...COLS, ...AG].map((c) => ({ c, items: films.filter((f) => inCol(f, c)).sort((x, y) => y.s - x.s) }));
+  const rows = all.filter((x) => x.items.length);
+  const empty = own ? all.filter((x) => !x.items.length && !x.c.isAuto) : [];
   if (ui.col !== 'all' && !colById(ui.col)) ui.col = 'all';
   const active = colById(ui.col), pend = own ? pending().length + sugs().length : 0;
-  $('#f-cols').innerHTML = !rows.length && !own ? '' : `<div class="colsh"><h2>Колекції</h2>${own ? `<button class="btn sm${pend ? '' : ' gl'}" type="button" data-fa="inbox">Перевірити${pend ? ' · ' + pend : ''}</button>` : ''}${own ? '<button class="btn sm gl" type="button" data-fa="colnew">+ Нова колекція</button>' : ''}</div>
-${own && clsMsg ? `<p class="delta" style="margin:-6px 0 12px">${esc(clsMsg)}</p>` : ''}
-<div class="colrow" role="list">${rows.map(({ c, items }) => `<button type="button" role="listitem" class="ctile${ui.col === c.id ? ' on' : ''}" data-fcol="${esc(c.id)}" style="--ch:${+c.hue || 0}" aria-pressed="${ui.col === c.id}"><span class="cstack">${items.slice(0, 3).map((f) => `<img src="${esc(cover(f))}" alt="" loading="lazy">`).join('') || '<i></i>'}</span><b>${esc(c.name)}</b><small>${c.isAuto ? AUTOK[c.type] + ' · ' + items.length : items.length ? inUi(items.length) : 'поки порожньо'}</small></button>`).join('')}</div>
-${active ? `<div class="colbar"><span><b>${esc(active.name)}</b> · ${esc(srcText(active))}</span>${own ? (active.isAuto ? '<button class="btn sm gl" type="button" data-fa="colhide">Сховати</button>' : '<button class="btn sm gl" type="button" data-fa="coledit">Налаштувати</button>') : ''}<button class="btn sm gl" type="button" data-fa="colclear">Показати все</button></div>` : ''}
-${own && META.hidden.length && !active ? `<p class="delta" style="margin:-12px 0 22px">Сховано автоколекцій: ${META.hidden.length} · <button type="button" class="lnk" data-fa="colunhide">показати знову</button></p>` : ''}`;
-  const row = $('#f-cols .colrow'), on = $('#f-cols .ctile.on');
-  if (row && on) row.scrollLeft = Math.max(0, on.offsetLeft - row.offsetLeft - 16);
+  const btn = $('#f-colsb');
+  btn.hidden = !rows.length && !own;
+  btn.querySelector('.cdot').hidden = !pend;
+  btn.setAttribute('aria-label', 'Колекції' + (pend ? ', є що перевірити' : ''));
+  const n = active ? films.filter((f) => inCol(f, active)).length : 0;
+  $('#f-cols').innerHTML = active ? `<div class="colbar"><span><i style="background:hsl(${+active.hue || 0} 70% 60%)"></i><b>${esc(active.name)}</b> · ${inUi(n)}${active.isAuto ? ' · ' + esc(AUTOK[active.type].toLowerCase()) : ''}</span>${own ? (active.isAuto ? '<button class="btn sm gl" type="button" data-fa="colhide">Сховати</button>' : `<button class="btn sm gl" type="button" data-fa="coledit" data-c="${esc(active.id)}">Налаштувати</button>`) : ''}<button class="btn sm gl" type="button" data-fa="colclear">Показати все</button></div>` : '';
+  const tile = ({ c, items }) => `<button type="button" class="ctile${ui.col === c.id ? ' on' : ''}" data-fcol="${esc(c.id)}" style="--ch:${+c.hue || 0}" aria-pressed="${ui.col === c.id}"><span class="cstack">${items.slice(0, 3).map((f) => `<img src="${esc(cover(f))}" alt="" loading="lazy">`).join('')}</span><b>${esc(c.name)}</b><small>${c.isAuto ? AUTOK[c.type] + ' · ' + items.length : inUi(items.length)}</small></button>`;
+  $('#f-colpin').innerHTML = `<h3 class="colph">Колекції</h3>
+${own ? `<div class="row"><button class="btn sm${pend ? '' : ' gl'}" type="button" data-fa="inbox">Перевірити${pend ? ' · ' + pend : ''}</button><button class="btn sm gl" type="button" data-fa="colnew">+ Нова колекція</button></div>` : ''}
+${own && clsMsg ? `<p class="delta">${esc(clsMsg)}</p>` : ''}
+${rows.length ? `<div class="cgrid">${rows.map(tile).join('')}</div>` : '<p class="delta">Поки жодна колекція не має фільмів.</p>'}
+${empty.length ? `<div><p class="sec">Порожні — їх бачиш лише ти</p><div class="cchips">${empty.map(({ c }) => `<button type="button" class="cchip off" data-fa="coledit" data-c="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div></div>` : ''}
+${own && META.hidden.length ? `<p class="delta">Сховано автоколекцій: ${META.hidden.length} · <button type="button" class="lnk" data-fa="colunhide">показати знову</button></p>` : ''}`;
 }
 const SLBL = { auto: 'авто', manual: 'вручну', maybe: 'можливо', removed: 'прибрано', dismissed: 'відхилено' };
 function colSection(f) {
@@ -667,7 +675,7 @@ async function commit(f, mutate, msg, ic) {
 const OWN = new Set(['sugrun', 'sugyes', 'sugno', 'colhide', 'colunhide', 'inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-fa],[data-fset],[data-fopen],[data-fsug],[data-fcol]'); if (!b) return;
-  if (b.dataset.fcol) { const id = b.dataset.fcol; ui.col = ui.col === id && !b.closest('#f-shin') ? 'all' : id; if ($('#f-sheet').open) $('#f-sheet').close(); renderCols(); renderList(); $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); return; }
+  if (b.dataset.fcol) { const id = b.dataset.fcol; ui.col = ui.col === id && !b.closest('#f-shin') ? 'all' : id; if ($('#f-sheet').open) $('#f-sheet').close(); if ($('#f-colp').open) $('#f-colp').close(); renderCols(); renderList(); $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); return; }
   if (b.dataset.fset) { const [k, v] = b.dataset.fset.split(':'); ui[k] = v; renderBar(); renderList(); return; }
   if (b.dataset.fopen) { openSheet(+b.dataset.fopen); return; }
   if (b.dataset.fsug) { const x = sugList[+b.dataset.fsug]; if (x) pick(x); return; }
@@ -675,8 +683,9 @@ document.addEventListener('click', async (e) => {
   if (OWN.has(a) && !isOwner()) return;
   if (a !== 'del' && a !== 'vdel') armed = null;
   const f = cur;
-  if (a === 'colnew') openCol();
-  else if (a === 'coledit') { const c = colById(ui.col); if (c) openCol(c); }
+  if (a === 'colpanel') { renderCols(); $('#f-colp').showModal(); }
+  else if (a === 'colnew') openCol();
+  else if (a === 'coledit') { const c = colById(b.dataset.c || ui.col); if (c && !c.isAuto) openCol(c); }
   else if (a === 'colclear') { ui.col = 'all'; renderCols(); renderList(); }
   else if (a === 'coldel' && colEditing) {
     if (!colArmed) { colArmed = true; b.textContent = 'Точно видалити? Фільми лишаться'; b.classList.add('danger'); return; }
@@ -781,7 +790,7 @@ $('#f-file').addEventListener('change', async (e) => {
 });
 $('#fe-tag').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#fe-tagb').click(); } });
 $('#f-tag').addEventListener('change', (e) => { ui.tag = e.target.value; renderList(); });
-for (const d of [$('#f-sheet'), $('#f-ed'), $('#f-cold'), $('#f-inb')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+for (const d of [$('#f-sheet'), $('#f-ed'), $('#f-cold'), $('#f-inb'), $('#f-colp')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 $('#f-q').addEventListener('input', (e) => { ui.q = e.target.value; if (ui.q && $('#f-collection').getBoundingClientRect().top > innerHeight * .6) $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); renderList(); });
 $('#f-n').addEventListener('change', (e) => { ui.n = e.target.value; renderList(); });
 $('#f-w').addEventListener('change', (e) => { ui.w = e.target.value; renderList(); });
