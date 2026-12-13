@@ -90,7 +90,7 @@ async function load() {
   loadRatings(); loadSignals(); runClassify();
 }
 function fail(e) { console.error(e); toast('Не вдалося зберегти: ' + (e && e.message ? e.message : 'помилка мережі')); load(); }
-const ui = { st: 'done', kind: 'all', n: 'all', w: 'all', tag: 'all', col: 'all', sort: 'score', view: 'grid', q: '', sel: 0 };
+const ui = { chk: null, chkF: 'todo', st: 'done', kind: 'all', n: 'all', w: 'all', tag: 'all', col: 'all', sort: 'score', view: 'grid', q: '', sel: 0 };
 
 /* ---------- collections: themes (keywords + Claude) + conditions + manual overrides ---------- */
 const DEFAULT_COLS = [
@@ -286,7 +286,39 @@ ${own ? `<div class="row"><button class="btn sm${pend ? '' : ' gl'}" type="butto
 ${own && clsMsg ? `<p class="delta">${esc(clsMsg)}</p>` : ''}
 ${rows.length ? `<div class="cgrid">${rows.map(tile).join('')}</div>` : '<p class="delta">Поки жодна колекція не має фільмів.</p>'}
 ${empty.length ? `<div><p class="sec">Порожні — їх бачиш лише ти</p><div class="cchips">${empty.map(({ c }) => `<button type="button" class="cchip off" data-fa="coledit" data-c="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div></div>` : ''}
+${chkTiles()}
 ${own && META.hidden.length ? `<p class="delta">Сховано автоколекцій: ${META.hidden.length} · <button type="button" class="lnk" data-fa="colunhide">показати знову</button></p>` : ''}`;
+  if (ui.chk) renderChk();
+}
+// ---- Чеклісти (docs/lists.json, генерує tools/lists.py) ----
+let LISTS = null, listsP = null;
+const loadLists = () => listsP || (listsP = fetch('lists.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((d) => { LISTS = d; return d; }).catch(() => null));
+const seenMap = () => { const m = new Map(); for (const f of films) if (f.imdb && (f.st === 'done' || !m.has(f.imdb))) m.set(f.imdb, f); return m; };
+const chkCount = (l, m) => l.items.filter((x) => { const f = m.get(x.imdb); return f && f.st === 'done'; }).length;
+function chkTiles() {
+  if (!LISTS) return '';
+  const m = seenMap();
+  return `<div><p class="sec">Чеклісти</p><div class="chkts">${LISTS.lists.map((l) => { const n = chkCount(l, m), p = Math.round(n / l.items.length * 100); return `<button type="button" class="chkt" data-fa="chk" data-l="${esc(l.id)}"><span class="cstack">${l.items.slice(0, 3).map((x) => x.p ? `<img src="${esc(x.p.replace('SX600', 'SX120'))}" alt="" loading="lazy">` : '<i></i>').join('')}</span><span><b>${esc(l.name)}</b><span class="chkbar"><i style="width:${p}%"></i></span><small>${n} з ${l.items.length}${n ? ' · ' + p + '%' : ''}</small></span></button>`; }).join('')}</div></div>`;
+}
+function renderChk() {
+  const l = LISTS && LISTS.lists.find((x) => x.id === ui.chk); if (!l) { ui.chk = null; return false; }
+  const own = isOwner(), m = seenMap(), n = chkCount(l, m);
+  const st = (x) => { const f = m.get(x.imdb); return !f ? 'todo' : f.st === 'done' ? 'seen' : 'drop'; };
+  const cnt = { all: l.items.length, todo: l.items.filter((x) => st(x) !== 'seen').length, seen: n };
+  const items = l.items.filter((x) => ui.chkF === 'all' || (ui.chkF === 'seen' ? st(x) === 'seen' : st(x) !== 'seen'));
+  const sub = (x) => [x.y, l.id === 'top250' ? 'IMDb ' + x.r : x.aw && x.aw !== x.y ? 'нагорода ' + x.aw : null].filter(Boolean).join(' · ');
+  const row = (x) => {
+    const s = st(x), f = m.get(x.imdb);
+    const body = `<span class="n">${x.n}</span>${x.p ? `<img src="${esc(x.p.replace('SX600', 'SX120'))}" alt="" loading="lazy">` : '<span class="ph"></span>'}<span><b>${esc(x.t || x.en)}</b><small>${esc(sub(x))}${s === 'drop' ? ' · закинуто' : ''}</small></span>`;
+    if (s === 'seen') return `<button type="button" class="chkr ok" data-fopen="${f.id}" aria-label="${esc(x.t || x.en)}: переглянуто, відкрити картку">${body}<span class="ck"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>`;
+    return `<div class="chkr${s === 'drop' ? ' dr' : ''}">${body}${own && s === 'todo' ? `<button type="button" class="btn sm gl" data-fa="chkadd" data-i="${esc(x.imdb)}" aria-label="Додати «${esc(x.t || x.en)}» в зал">+ Додати</button>` : `<a class="btn sm gl" href="https://www.imdb.com/title/${esc(x.imdb)}/" target="_blank" rel="noopener">IMDb</a>`}</div>`;
+  };
+  $('#f-colpin').innerHTML = `<button type="button" class="btn sm gl" data-fa="chkback" style="align-self:flex-start">← Колекції</button>
+<h3 class="colph">${esc(l.name)}</h3>
+<div class="chkp"><span class="chkbar"><i style="width:${Math.round(n / l.items.length * 100)}%"></i></span><small><b>${n} з ${l.items.length}</b> переглянуто · ${esc(l.src)} · оновлено ${esc(LISTS.at)}</small></div>
+<div class="seg" role="group" aria-label="Показати">${[['todo', 'Ще не бачив'], ['seen', 'Бачив'], ['all', 'Усі']].map(([k, t]) => `<button type="button" data-fa="chkf" data-v="${k}" aria-pressed="${ui.chkF === k}">${t} <span style="opacity:.6">${cnt[k]}</span></button>`).join('')}</div>
+<div class="chkl">${items.map(row).join('') || '<p class="delta">Тут поки порожньо.</p>'}</div>`;
+  return true;
 }
 const SLBL = { auto: 'авто', manual: 'вручну', maybe: 'можливо', removed: 'прибрано', dismissed: 'відхилено' };
 function colSection(f) {
@@ -672,7 +704,7 @@ async function commit(f, mutate, msg, ic) {
   try { await save(f); } catch (err) { Object.assign(f, JSON.parse(snap)); norm(f); return fail(err); }
   afterChange(f, msg, ic);
 }
-const OWN = new Set(['sugrun', 'sugyes', 'sugno', 'colhide', 'colunhide', 'inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
+const OWN = new Set(['chkadd', 'sugrun', 'sugyes', 'sugno', 'colhide', 'colunhide', 'inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-fa],[data-fset],[data-fopen],[data-fsug],[data-fcol]'); if (!b) return;
   if (b.dataset.fcol) { const id = b.dataset.fcol; ui.col = ui.col === id && !b.closest('#f-shin') ? 'all' : id; if ($('#f-sheet').open) $('#f-sheet').close(); if ($('#f-colp').open) $('#f-colp').close(); renderCols(); renderList(); $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); return; }
@@ -683,7 +715,14 @@ document.addEventListener('click', async (e) => {
   if (OWN.has(a) && !isOwner()) return;
   if (a !== 'del' && a !== 'vdel') armed = null;
   const f = cur;
-  if (a === 'colpanel') { renderCols(); $('#f-colp').showModal(); }
+  if (a === 'colpanel') { ui.chk = null; renderCols(); $('#f-colp').showModal(); if (!LISTS) loadLists().then(() => $('#f-colp').open && renderCols()); }
+  else if (a === 'chk') { ui.chk = b.dataset.l; renderCols(); $('#f-colpin').scrollTop = 0; $('#f-colp').scrollTop = 0; }
+  else if (a === 'chkback') { ui.chk = null; renderCols(); }
+  else if (a === 'chkf') { ui.chkF = b.dataset.v; renderCols(); }
+  else if (a === 'chkadd') {
+    const x = LISTS && ui.chk && LISTS.lists.find((l) => l.id === ui.chk).items.find((y) => y.imdb === b.dataset.i); if (!x) return;
+    $('#f-colp').close(); openEd(); pick({ id: x.imdb, name: x.t || x.en, year: x.y, kind: 'film', poster: x.p || null });
+  }
   else if (a === 'colnew') openCol();
   else if (a === 'coledit') { const c = colById(b.dataset.c || ui.col); if (c && !c.isAuto) openCol(c); }
   else if (a === 'colclear') { ui.col = 'all'; renderCols(); renderList(); }

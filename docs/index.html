@@ -197,6 +197,21 @@ span.sc{cursor:default}
 .cstack img:nth-child(2){transform:rotate(4deg) translateY(2px)}.cstack img:nth-child(3){transform:rotate(8deg) translateY(5px)}
 .cstack i{width:56px;height:84px;border-radius:6px;border:1px dashed rgba(255,255,255,.2)}
 .ctile b{font-weight:700;line-height:1.25}.ctile small{color:var(--mute);font-size:13px}
+.chkts{display:flex;flex-direction:column;gap:10px}
+.chkt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:12px 14px;border-radius:16px;border:1px solid var(--ln);background:var(--s1);text-align:start;cursor:pointer}
+.chkt:hover{background:var(--s2)}.chkt .cstack{height:60px;margin:0;width:84px}.chkt .cstack img,.chkt .cstack i{width:40px;height:60px}
+.chkt b{display:block;font-weight:700}.chkt small{color:var(--mute);font-size:13px}
+.chkbar{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden;margin:7px 0 5px}.chkbar i{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--gold),#C58A2E)}
+.chkp small{color:var(--mute);font-size:13px}.chkp b{color:var(--ink)}
+.chkl{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
+.chkr{display:grid;grid-template-columns:30px 40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:6px 8px;border:0;border-radius:12px;background:transparent;text-align:start;width:100%;color:inherit;font:inherit}
+.chkr .n{font-weight:800;color:var(--mute);font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+.chkr img,.chkr .ph{width:40px;height:56px;border-radius:6px;object-fit:cover;background:var(--s2);display:block}
+.chkr b{display:block;font-weight:700;line-height:1.25}.chkr small{color:var(--mute);font-size:13px}
+.chkr .btn{min-height:36px;padding:0 12px}
+.chkr.ok{cursor:pointer}.chkr.ok:hover{background:var(--s2)}.chkr.ok .n{color:var(--gold)}
+.chkr .ck{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(244,203,92,.15);color:var(--gold);font-weight:800}
+.chkr.dr img{filter:grayscale(.9) brightness(.7)}
 .cdot{width:8px;height:8px;border-radius:50%;background:var(--gold);flex:none}
 .colph{margin:6px 0 0;font-size:26px;font-weight:800;letter-spacing:-.03em}
 .cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}@media (max-width:420px){.shin .cgrid{gap:8px}.cgrid .ctile{padding:10px}}.cgrid .ctile{min-width:0}
