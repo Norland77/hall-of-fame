@@ -659,7 +659,7 @@ ${own ? `<div class="acts"><button class="btn sm" type="button" data-fa="edit">�
 function rates(f) {
   const o = rt(f); if (!o || (!o.imdb && !o.meta && !o.rt)) return '';
   const tile = (label, v, sub, c) => v ? `<div class="rate"><span><i style="background:${c}"></i>${label}</span><b>${esc(v)}</b><small>${esc(sub || '')}</small></div>` : '';
-  const d = o.imdb ? Math.round((f.s - +o.imdb) * 10) / 10 : null;
+  const d = o.imdb && f.s ? Math.round((f.s - +o.imdb) * 10) / 10 : null;
   const cmp = d === null ? '' : Math.abs(d) < .3 ? `Твоя оцінка <b>${f.s.toFixed(1)}</b> майже збігається з IMDb` : `Твоя оцінка <b>${f.s.toFixed(1)}</b> — на ${Math.abs(d).toFixed(1).replace('.', ',')} ${d > 0 ? 'вища' : 'нижча'}, ніж на IMDb`;
   const ea = f.kind === 'series' ? epAvg(f) : null;
   return `<div class="rates">${tile('IMDb', o.imdb, votesTxt(o.votes), '#F5C518')}${tile('Metascore', o.meta, 'критики', '#66CC33')}${tile('Rotten Tomatoes', o.rt, 'критики', '#FA320A')}${ea != null ? `<div class="rate mine"><span><i style="background:var(--gold)"></i>За серіями</span><b>${ea.toFixed(1)}</b><small>${Object.keys(f.er).length} оцінено</small></div>` : ''}</div>${cmp ? `<p class="delta">${cmp}</p>` : ''}`;
