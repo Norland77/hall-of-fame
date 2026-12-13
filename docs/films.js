@@ -536,6 +536,7 @@ function watchBlock(f) {
   const fin = own && finEdit ? `<div class="epe" style="padding:12px 0 0"><span style="flex-basis:100%;color:var(--mute);font-size:14px">Фінальна оцінка серіалу${a != null ? ` (за серіями ${a.toFixed(1)})` : ''}</span><input type="range" min="1" max="10" step="0.1" id="fe-fr" value="${a != null ? a : 8}" aria-label="Фінальна оцінка"><input class="sel" type="number" min="1" max="10" step="0.1" id="fe-frn" value="${(a != null ? a : 8).toFixed(1)}" aria-label="Оцінка числом"><button class="btn sm" type="button" data-fa="finok">Завершити</button><button class="btn sm gl" type="button" data-fa="finish">Скасувати</button></div>` : '';
   return `<div class="lvl" style="display:block"><b>Переглядаю</b><span>Сезон ${w.cur} з ${f.seasons}${f.wD ? ' · почав ' + fmtD(f.wD) : ''}${a != null ? ' · за серіями ' + a.toFixed(1) : ''}</span><div class="prog wt" style="margin-top:10px"><i style="width:${w.p}%"></i></div>
 ${own && !finEdit ? '<div class="row" style="gap:8px;margin-top:12px"><button class="btn sm" type="button" data-fa="finish">Завершити серіал</button><button class="btn sm gl" type="button" data-fa="quit">Закинути</button></div>' : ''}${fin}</div>
+${epSection(f)}
 <div><p class="sec">Сезони: познач, коли додивився сезон</p>${viewBlock(f, f.views[vi], vi)}</div>`;
 }
 /* ---------- серії: оцінки за кожну (f.er = {'s-e': 8.2}) ---------- */
@@ -550,6 +551,8 @@ function loadEps(f) {
   api('/meps?id=' + encodeURIComponent(f.imdb)).then((d) => { EPS[f.imdb] = d && Array.isArray(d.seasons) ? d : { seasons: [] }; }).catch(() => { EPS[f.imdb] = { seasons: [] }; })
     .then(() => { if (cur && cur.imdb === f.imdb && $('#f-sheet').open) openSheet(cur.id); });
 }
+let epMore = false;
+const yrs = (eps) => { const ys = eps.map((e) => (e.d || '').slice(0, 4)).filter(Boolean).sort(); return !ys.length ? '' : ys[0] === ys[ys.length - 1] ? ys[0] : ys[0] + '–' + ys[ys.length - 1]; };
 function epSection(f) {
   if (f.kind !== 'series' || !f.imdb) return '';
   const d = EPS[f.imdb];
@@ -561,22 +564,27 @@ function epSection(f) {
   const all = ss.flatMap((x) => x.eps.map((e) => ({ s: x.n, ...e, v: mine(x.n, e.e) })));
   const rated = all.filter((e) => e.v != null), out = all.filter((e) => !e.d || e.d <= now);
   const best = rated.slice().sort((a, b) => b.v - a.v)[0];
-  const heat = ss.map((x) => { const vs = x.eps.map((e) => mine(x.n, e.e)).filter((v) => v != null), a = avgOf(vs);
-    return `<button type="button" class="hrow${x.n === epS ? ' on' : ''}" data-fa="epsea" data-s="${x.n}" aria-label="Сезон ${x.n}${a != null ? ', середня ' + a.toFixed(1) : ''}"><b>S${x.n}</b><span class="hc">${x.eps.map((e) => { const v = mine(x.n, e.e); return `<i style="background:${heatC(v)}" title="S${x.n}E${e.e}${e.t ? ' · ' + esc(e.t) : ''}${v != null ? ' · ' + v.toFixed(1) : ''}"></i>`; }).join('')}</span><small>${a != null ? a.toFixed(1) : '—'}</small></button>`; }).join('');
-  const sea = ss.find((x) => x.n === epS);
-  const rows = sea.eps.map((e) => {
+  const sAvg = (x) => avgOf(x.eps.map((e) => mine(x.n, e.e)).filter((v) => v != null));
+  const chipV = (v) => `<span class="es${v == null ? ' no' : ''}" style="${v != null ? 'background:' + heatC(v) : ''}">${v != null ? v.toFixed(1) : '—'}</span>`;
+  const tabs = ss.map((x) => { const a = sAvg(x); return `<button type="button" class="stab${x.n === epS ? ' on' : ''}" data-fa="epsea" data-s="${x.n}" aria-pressed="${x.n === epS}">${x.p ? `<img src="${esc(x.p)}" alt="" loading="lazy">` : '<span class="ph"></span>'}<span><b>S${x.n}</b><small>${a != null ? a.toFixed(1) : '—'}</small></span></button>`; }).join('');
+  const sea = ss.find((x) => x.n === epS), sv = sAvg(sea), sr = sea.eps.filter((e) => mine(epS, e.e) != null).length;
+  const bars = sea.eps.map((e) => { const v = mine(epS, e.e); return `<span title="E${e.e}${e.t ? ' · ' + esc(e.t) : ''}${v != null ? ' · ' + v.toFixed(1) : ''}"><i style="height:${v != null ? Math.max(8, Math.round((v - 4) / 6 * 100)) : 6}%;background:${v != null ? heatC(v) : 'rgba(255,255,255,.1)'}"></i><small>${e.e}</small></span>`; }).join('');
+  const LIM = 10, list = epMore || sea.eps.length <= LIM + 2 ? sea.eps : sea.eps.slice(0, LIM);
+  let edH = '', edAt = -1;
+  const cards = list.map((e, idx) => {
     const k = epS + '-' + e.e, v = mine(epS, e.e), fut = e.d && e.d > now;
-    const meta = [fut ? 'вийде ' + fmtD(e.d) : fmtD(e.d), e.m ? e.m + ' хв' : '', e.imdb ? 'IMDb ' + e.imdb.toFixed(1) : ''].filter(Boolean).join(' · ');
-    const sc = `<span class="es${v == null ? ' no' : ''}" style="${v != null ? 'background:' + heatC(v) : ''}">${v != null ? v.toFixed(1) : '—'}</span>`;
-    const head = `<span class="en">${e.e}</span><span class="et"><b>${esc(e.t || 'Серія ' + e.e)}</b><small>${esc(meta)}</small></span>${sc}`;
-    const ed = epEdit === k ? `<div class="epe"><input type="range" min="1" max="10" step="0.1" id="fe-er" value="${v != null ? v : (mine(epS, e.e - 1) ?? f.s)}" aria-label="Оцінка серії"><input class="sel" type="number" min="1" max="10" step="0.1" id="fe-ern" value="${(v != null ? v : (mine(epS, e.e - 1) ?? f.s)).toFixed(1)}" aria-label="Оцінка числом"><button class="btn sm" type="button" data-fa="epsave" data-k="${k}">Зберегти</button>${v != null ? `<button class="btn sm gl" type="button" data-fa="epdel" data-k="${k}">Прибрати</button>` : ''}</div>` : '';
-    return own && !fut ? `<div class="epw${epEdit === k ? ' on' : ''}"><button type="button" class="ep" data-fa="epedit" data-k="${k}" aria-expanded="${epEdit === k}">${head}</button>${ed}</div>` : `<div class="epw"><div class="ep${fut ? ' fut' : ''}">${head}</div></div>`;
-  }).join('');
-  const sv = avgOf(sea.eps.map((e) => mine(epS, e.e)).filter((v) => v != null));
-  const sum = rated.length ? `Оцінено ${rated.length} з ${out.length} серій · середня ${avgOf(rated.map((e) => e.v)).toFixed(1)}${best ? ` · найкраща S${best.s}E${best.e}${best.t ? ' «' + esc(best.t) + '»' : ''} — ${best.v.toFixed(1)}` : ''}` : (own ? 'Натисни на серію, щоб поставити оцінку, наприклад 8.2' : 'Оцінок за серії ще немає');
-  return `<div><p class="sec">Сезони й серії</p><p class="delta" style="margin:0 0 10px">${sum}</p><div class="heat">${heat}</div>
-<div class="seg sseg" role="group" aria-label="Сезон">${ss.map((x) => `<button type="button" data-fa="epsea" data-s="${x.n}" aria-pressed="${x.n === epS}">S${x.n}</button>`).join('')}</div>
-<p class="delta" style="margin:10px 0 6px">Сезон ${epS} · ${sea.eps.length} серій${sv != null ? ' · середня ' + sv.toFixed(1) : ''}</p><div class="eps">${rows}</div></div>`;
+    const meta = [fut ? 'вийде ' + fmtD(e.d) : fmtD(e.d), e.imdb ? 'IMDb ' + e.imdb.toFixed(1) : ''].filter(Boolean).join(' · ');
+    const inner = `<span class="est${v == null ? ' dim' : ''}">${e.i ? `<img src="${esc(e.i)}" alt="" loading="lazy">` : ''}<span class="en">E${e.e}</span><span class="ec">${chipV(v)}</span></span><span class="eti"><b>${esc(e.t || 'Серія ' + e.e)}</b><small>${esc(meta)}</small></span>`;
+    const ed = epEdit === k ? `<div class="epe epx"><span>S${epS}E${e.e} · ${esc(e.t || '')}</span><input type="range" min="1" max="10" step="0.1" id="fe-er" value="${v != null ? v : (mine(epS, e.e - 1) ?? (f.s || 8))}" aria-label="Оцінка серії"><input class="sel" type="number" min="1" max="10" step="0.1" id="fe-ern" value="${(v != null ? v : (mine(epS, e.e - 1) ?? (f.s || 8))).toFixed(1)}" aria-label="Оцінка числом"><button class="btn sm" type="button" data-fa="epsave" data-k="${k}">Зберегти</button>${v != null ? `<button class="btn sm gl" type="button" data-fa="epdel" data-k="${k}">Прибрати</button>` : ''}</div>` : '';
+    if (ed) { edH = ed; edAt = Math.min(idx | 1, list.length - 1); }
+    return own && !fut ? `<button type="button" class="ecard${epEdit === k ? ' on' : ''}" data-fa="epedit" data-k="${k}" aria-expanded="${epEdit === k}">${inner}</button>` : `<div class="ecard${fut ? ' fut' : ''}">${inner}</div>`;
+  }).map((h, i) => (i === edAt ? h + edH : h)).join('');
+  const sum = rated.length ? `Оцінено ${rated.length} з ${out.length} серій${best ? ` · найкраща S${best.s}E${best.e}${best.t ? ' «' + esc(best.t) + '»' : ''} — ${best.v.toFixed(1)}` : ''}` : (own ? 'Натисни на серію, щоб поставити оцінку, наприклад 8.2' : 'Оцінок за серії ще немає');
+  return `<div><p class="sec">Сезони</p><div class="stabs">${tabs}</div></div>
+<div class="sblk">${sea.p ? `<img src="${esc(sea.p)}" alt="Постер ${epS} сезону">` : `<img src="${esc(cover(f))}" alt="">`}<div><div class="sbh"><b>Сезон ${epS}</b><b>${sv != null ? sv.toFixed(1) : '—'}</b></div><small>${[yrs(sea.eps), sea.eps.length + ' ' + (sea.eps.length % 10 === 1 && sea.eps.length % 100 !== 11 ? 'серія' : [2, 3, 4].includes(sea.eps.length % 10) && ![12, 13, 14].includes(sea.eps.length % 100) ? 'серії' : 'серій'), 'оцінено ' + sr].filter(Boolean).join(' · ')}</small><div class="sbars">${bars}</div></div></div>
+<p class="delta" style="margin-top:-8px">${sum}</p>
+<div class="egrid">${cards}</div>
+${list.length < sea.eps.length ? `<button class="btn sm gl" type="button" data-fa="epmore" style="align-self:center">Ще ${sea.eps.length - list.length} ${sea.eps.length - list.length < 5 ? 'серії' : 'серій'}</button>` : ''}`;
 }
 function ladder(f) {
   const own = isOwner();
@@ -613,7 +621,7 @@ function viewBlock(f, v, vi) {
   return `<div class="runb"><div class="runh"><span><b>Перегляд ${vi + 1} · ${esc(v.w)}</b><small style="display:block">${esc(v.lang)} · ${note}</small></span>${del}</div><div class="ssg">${chips}</div>${ed}</div>`;
 }
 function openSheet(id) {
-  const f = films.find((x) => x.id === id); if (!f) return; if (cur !== f) { vEdit = null; armed = null; colEdit = false; epS = null; epEdit = null; finEdit = false; } cur = f; if (f.kind === 'series') loadEps(f);
+  const f = films.find((x) => x.id === id); if (!f) return; if (cur !== f) { vEdit = null; armed = null; colEdit = false; epS = null; epEdit = null; finEdit = false; epMore = false; } cur = f; if (f.kind === 'series') loadEps(f);
   const own = isOwner(), top = pantheon(), rank = top.indexOf(f), lv = LV[f.lv];
   const views = f.views.map((v, vi) => [v, vi]).reverse();
   const facts = f.kind === 'film'
@@ -625,15 +633,21 @@ function openSheet(id) {
   if (o.awards) facts.push(['Нагороди', o.awards, 1]);
   if (o.box && f.kind === 'film') facts.push(['Касові збори (США)', o.box]);
   const plot = f.plot || o.plot;
-  $('#f-shin').innerHTML = `<div class="shhead"><span class="cv"><img src="${esc(cover(f))}" alt="Постер ${esc(f.t)}"></span>
-<div><h3>${esc(f.t)}</h3><div class="row" style="gap:8px">${f.st === 'watch' && !f.s ? '' : ring(f.s, 'sm')}<span style="color:var(--mute);font-size:14px">${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}${f.kind === 'series' && epAvg(f) != null ? `<br>за серіями ${epAvg(f).toFixed(1)}` : ''}${f.dir ? `<br>${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}` : ''}</span></div></div></div>
+  const sub = `${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}${f.kind === 'series' ? ' · ' + sl(f.seasons) : ''}${f.dir ? `<br>${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}` : ''}`;
+  const ed = f.kind === 'series' && f.imdb ? EPS[f.imdb] : null;
+  const head = f.kind === 'series'
+    ? `<div class="sban">${ed && ed.bg ? `<img class="sbg" src="${esc(ed.bg)}" alt="">` : `<img class="sbg blur" src="${esc(cover(f))}" alt="">`}<i></i><div class="sbin"><span class="cv"><img src="${esc(cover(f))}" alt="Постер ${esc(f.t)}"></span><div><h3>${esc(f.t)}</h3><div class="row" style="gap:10px;flex-wrap:nowrap">${f.st === 'watch' && !f.s ? '' : ring(f.s, 'sm')}<span class="sbs">${sub}</span></div></div></div></div>`
+    : `<div class="shhead"><span class="cv"><img src="${esc(cover(f))}" alt="Постер ${esc(f.t)}"></span>
+<div><h3>${esc(f.t)}</h3><div class="row" style="gap:8px">${ring(f.s, 'sm')}<span style="color:var(--mute);font-size:14px">${sub}</span></div></div></div>`;
+  $('#f-shin').innerHTML = `${head}
 ${rates(f)}
 ${f.st === 'watch' ? watchBlock(f) : f.st === 'done' ? `<div class="lvl">${medal(f.lv, 44)}<div><b>${esc(lv.n)}</b><span>${esc(lv.d)}</span></div></div>
+${epSection(f)}
 <div><p class="sec">${f.kind === 'series' ? 'Шлях до культового: перегляд зараховується, коли позначено всі сезони' : 'Шлях до культового: кожен повний перегляд — наступна медаль'}</p><div class="runb">${ladder(f)}</div></div>
 <div><p class="sec">Перегляди</p><div style="display:flex;flex-direction:column;gap:8px">${views.map(([v, vi]) => viewBlock(f, v, vi)).join('')}</div>
 ${own ? `<div class="mini" id="f-mini" style="margin-top:10px"><label class="vh" for="fm-w">Де дивився</label><select class="sel" id="fm-w">${WH.map((w) => `<option${w === f.w ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select><label class="vh" for="fm-l">Мова</label><select class="sel" id="fm-l">${LANG.map((l) => `<option${l === f.lang ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><label class="vh" for="fm-d">${f.kind === 'series' ? 'Перший сезон переглянуто' : 'Дата перегляду'}</label><input class="sel" id="fm-d" type="date" value="${today()}"><button class="btn sm" type="button" data-fa="vadd">${f.kind === 'series' ? 'Почати новий перегляд (S1 позначено)' : 'Додати перегляд'}</button></div>` : ''}</div>`
   : `<div class="lvl" style="display:block"><b>Кинув на ${f.pr}%</b><span>${fmtD(f.d)} · ${esc(f.w)}</span><div class="prog" style="margin-top:10px"><i style="width:${f.pr}%"></i></div></div>`}
-${epSection(f)}
+${f.st === 'drop' ? epSection(f) : ''}
 ${plot ? `<div><p class="sec">Про що</p><p class="plot">${esc(plot)}</p></div>` : ''}
 <div class="facts">${facts.map(([a, b, w]) => `<div${w ? ' class="wide"' : ''}><span>${a}</span><strong>${esc(b)}</strong></div>`).join('')}</div>
 ${colSection(f)}
@@ -647,7 +661,8 @@ function rates(f) {
   const tile = (label, v, sub, c) => v ? `<div class="rate"><span><i style="background:${c}"></i>${label}</span><b>${esc(v)}</b><small>${esc(sub || '')}</small></div>` : '';
   const d = o.imdb ? Math.round((f.s - +o.imdb) * 10) / 10 : null;
   const cmp = d === null ? '' : Math.abs(d) < .3 ? `Твоя оцінка <b>${f.s.toFixed(1)}</b> майже збігається з IMDb` : `Твоя оцінка <b>${f.s.toFixed(1)}</b> — на ${Math.abs(d).toFixed(1).replace('.', ',')} ${d > 0 ? 'вища' : 'нижча'}, ніж на IMDb`;
-  return `<div class="rates">${tile('IMDb', o.imdb, votesTxt(o.votes), '#F5C518')}${tile('Metascore', o.meta, 'критики', '#66CC33')}${tile('Rotten Tomatoes', o.rt, 'критики', '#FA320A')}</div>${cmp ? `<p class="delta">${cmp}</p>` : ''}`;
+  const ea = f.kind === 'series' ? epAvg(f) : null;
+  return `<div class="rates">${tile('IMDb', o.imdb, votesTxt(o.votes), '#F5C518')}${tile('Metascore', o.meta, 'критики', '#66CC33')}${tile('Rotten Tomatoes', o.rt, 'критики', '#FA320A')}${ea != null ? `<div class="rate mine"><span><i style="background:var(--gold)"></i>За серіями</span><b>${ea.toFixed(1)}</b><small>${Object.keys(f.er).length} оцінено</small></div>` : ''}</div>${cmp ? `<p class="delta">${cmp}</p>` : ''}`;
 }
 function afterChange(f, msg, ic) { norm(f); renderAll(); stage.sync(); openSheet(f.id); if (msg) toast(msg, ic || ''); }
 
@@ -788,7 +803,8 @@ document.addEventListener('click', async (e) => {
     await commit(cur, (x) => { x.st = 'drop'; x.dropD = today(); x.pr = Math.max(5, w.p); x.s = x.s || 5; }, `${cur.t} — у закинутих`);
     renderBar(); renderList(); return;
   }
-  if (a === 'epsea') { epS = +b.dataset.s; epEdit = null; openSheet(cur.id); return; }
+  if (a === 'epsea') { epS = +b.dataset.s; epEdit = null; epMore = false; openSheet(cur.id); return; }
+  if (a === 'epmore') { epMore = true; openSheet(cur.id); return; }
   if (a === 'epedit') { epEdit = epEdit === b.dataset.k ? null : b.dataset.k; openSheet(cur.id); const n = $('#fe-ern'); if (n) n.focus(); return; }
   if (a === 'epsave' || a === 'epdel') {
     const k = b.dataset.k, [S, E] = k.split('-');

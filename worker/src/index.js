@@ -272,17 +272,22 @@ async function omdb(id, env, ctx) {
 async function meps(url, env, ctx, cors) {
   const id = url.searchParams.get('id') || '';
   if (!/^tt\d{4,10}$/.test(id)) return json({ error: 'bad id' }, 400, cors);
-  const out = await cached('meps1?id=' + id, 43200, ctx, async () => {
+  const out = await cached('meps2?id=' + id, 43200, ctx, async () => {
     const lr = await fetch(`https://api.tvmaze.com/lookup/shows?imdb=${id}`, { redirect: 'follow' });
     if (!lr.ok) return { seasons: [] };
     const show = await lr.json();
-    const er = await fetch(`https://api.tvmaze.com/shows/${show.id}/episodes`);
-    const eps = er.ok ? await er.json() : [];
+    const tv = (p) => fetch(`https://api.tvmaze.com/shows/${show.id}/${p}`).then((r) => (r.ok ? r.json() : [])).catch(() => []);
+    const [eps, sea, imgs] = await Promise.all([tv('episodes'), tv('seasons'), tv('images')]);
+    const img = (x) => (x && (x.medium || x.original)) || null;
+    const bgs = (Array.isArray(imgs) ? imgs : []).filter((x) => x.type === 'background').sort((a, b) => (b.main ? 1 : 0) - (a.main ? 1 : 0));
+    const res = bgs[0] && bgs[0].resolutions ? bgs[0].resolutions : null;
+    const bg = res ? (res.medium || res.original || {}).url || null : null;
+    const sImg = new Map((Array.isArray(sea) ? sea : []).map((x) => [x.number, img(x.image)]));
     const by = new Map();
     for (const e of eps) {
       if (!e.season || !e.number) continue;
       if (!by.has(e.season)) by.set(e.season, []);
-      by.get(e.season).push({ e: e.number, t: e.name || null, d: e.airdate || null, m: e.runtime || null });
+      by.get(e.season).push({ e: e.number, t: e.name || null, d: e.airdate || null, m: e.runtime || null, i: img(e.image) });
     }
     const nums = [...by.keys()].sort((a, b) => a - b);
     if (env.OMDB_KEY) {
@@ -296,7 +301,7 @@ async function meps(url, env, ctx, cors) {
         } catch (err) { /* без оцінок IMDb */ }
       }));
     }
-    return { seasons: nums.map((n) => ({ n, eps: by.get(n).sort((a, b) => a.e - b.e) })) };
+    return { bg, seasons: nums.map((n) => ({ n, p: sImg.get(n) || null, eps: by.get(n).sort((a, b) => a.e - b.e) })) };
   });
   return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
 }
