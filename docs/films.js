@@ -656,26 +656,23 @@ const F = $('#f-edf');
 const chips = (name, opts, type = 'radio') => opts.map(([v, l]) => `<label><input type="${type}" name="${name}" value="${esc(v)}"><span>${esc(l)}</span></label>`).join('');
 $('#fe-kind').innerHTML = chips('kind', [['film', 'Фільм'], ['series', 'Серіал']]);
 $('#fe-st').innerHTML = chips('st', [['watch', 'Переглядаю'], ['done', 'Переглянуто'], ['drop', 'Закинуто']]);
-let formKind = null;
 F.w.innerHTML = WH.map((w) => `<option>${esc(w)}</option>`).join('');
 F.lang.innerHTML = LANG.map((l) => `<option>${esc(l)}</option>`).join('');
 F.s.addEventListener('input', () => { $('#fe-so').textContent = (+F.s.value).toFixed(1); });
 F.pr.addEventListener('input', () => { $('#fe-pro').textContent = F.pr.value + '%'; });
 let editing = null, picked = null;
-function syncForm() {
+function syncForm(changed) {
+  if (changed === 'st' && F.st.value === 'watch') F.kind.value = 'series';
+  if (changed === 'kind') { if (F.kind.value === 'series' && !editing && F.st.value === 'done') F.st.value = 'watch'; if (F.kind.value === 'film' && F.st.value === 'watch') F.st.value = 'done'; }
   const series = F.kind.value === 'series';
-  if (formKind !== null && formKind !== F.kind.value && !editing) F.st.value = series ? 'watch' : 'done';
-  if (!series && F.st.value === 'watch') F.st.value = 'done';
-  formKind = F.kind.value;
   const drop = F.st.value === 'drop', watch = F.st.value === 'watch';
-  F.querySelector('[name=st][value=watch]').parentElement.hidden = !series;
   $('#fe-sw').hidden = !series;
   $('#fe-dw').hidden = drop || (series && !!editing);
   $('#fe-dl').textContent = watch ? 'Коли почав дивитись' : series ? 'Коли додивився (усі сезони)' : 'Дата перегляду';
   $('#fe-s').closest('.f').hidden = watch;
   $('#fe-drw').hidden = !drop; $('#fe-prw').hidden = !drop;
 }
-F.addEventListener('change', (e) => { if (e.target.name === 'kind' || e.target.name === 'st') syncForm(); });
+F.addEventListener('change', (e) => { if (e.target.name === 'kind' || e.target.name === 'st') syncForm(e.target.name); });
 function renderPick() {
   $('#fe-pick').innerHTML = picked ? `<div class="pk">${picked.poster ? `<img src="${esc(picked.poster)}" alt="">` : ''}<span>${esc(picked.name)}<small>${[picked.year, picked.dir, picked.dur ? hm(picked.dur) : picked.seasons ? sl(picked.seasons) : ''].filter(Boolean).map(esc).join(' · ') || 'дані з IMDb'}</small></span><button type="button" class="btn sm gl" data-fa="unpick">Прибрати</button></div>` : '';
 }
@@ -696,7 +693,7 @@ F.t.addEventListener('input', () => {
 async function pick(x) {
   picked = { imdb: x.id, name: x.name, year: x.year, kind: x.kind, poster: x.poster };
   F.t.value = x.name; F.kind.value = x.kind; if (x.year) F.year.value = x.year;
-  $('#fe-sug').hidden = true; renderPick(); syncForm();
+  $('#fe-sug').hidden = true; renderPick(); syncForm('kind');
   try {
     const d = await api('/mdetail?id=' + encodeURIComponent(x.id));
     if (!picked || picked.imdb !== x.id) return;
@@ -718,7 +715,7 @@ function openEd(f) {
   $('#fe-tg').innerHTML = chips('tags', [...new Set([...TAGS, ...films.flatMap((x) => x.tags), ...v.tags])].map((t) => [t, t]), 'checkbox'); $('#fe-tag').value = '';
   for (const c of F.querySelectorAll('[name=tags]')) c.checked = v.tags.includes(c.value);
   $('#fe-so').textContent = (+v.s).toFixed(1); $('#fe-pro').textContent = (v.pr || 40) + '%';
-  formKind = null; syncForm(); if ($('#f-sheet').open && !f) $('#f-sheet').close(); $('#f-ed').showModal(); F.t.focus();
+  syncForm(); if ($('#f-sheet').open && !f) $('#f-sheet').close(); $('#f-ed').showModal(); F.t.focus();
 }
 F.addEventListener('submit', async (e) => {
   e.preventDefault(); if (!isOwner()) return;
