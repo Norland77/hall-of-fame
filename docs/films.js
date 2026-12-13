@@ -548,7 +548,7 @@ const epAvg = (f) => avgOf(Object.values(f.er).filter((x) => typeof x === 'numbe
 function loadEps(f) {
   if (!f.imdb || EPS[f.imdb] !== undefined) return;
   EPS[f.imdb] = null;
-  api('/meps?id=' + encodeURIComponent(f.imdb)).then((d) => { EPS[f.imdb] = d && Array.isArray(d.seasons) ? d : { seasons: [] }; }).catch(() => { EPS[f.imdb] = { seasons: [] }; })
+  api('/meps?v=2&id=' + encodeURIComponent(f.imdb)).then((d) => { EPS[f.imdb] = d && Array.isArray(d.seasons) ? d : { seasons: [] }; }).catch(() => { EPS[f.imdb] = { seasons: [] }; })
     .then(() => { if (cur && cur.imdb === f.imdb && $('#f-sheet').open) openSheet(cur.id); });
 }
 let epMore = false;
