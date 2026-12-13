@@ -197,6 +197,22 @@ span.sc{cursor:default}
 .cstack img:nth-child(2){transform:rotate(4deg) translateY(2px)}.cstack img:nth-child(3){transform:rotate(8deg) translateY(5px)}
 .cstack i{width:56px;height:84px;border-radius:6px;border:1px dashed rgba(255,255,255,.2)}
 .ctile b{font-weight:700;line-height:1.25}.ctile small{color:var(--mute);font-size:13px}
+.heat{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+.hrow{display:grid;grid-template-columns:34px minmax(0,1fr) 34px;gap:10px;align-items:center;padding:4px 6px;border:0;border-radius:8px;background:transparent;cursor:pointer;color:inherit;text-align:start}
+.hrow:hover,.hrow.on{background:var(--s1)}.hrow b{font-size:13px;color:var(--mute)}.hrow.on b{color:var(--ink)}.hrow small{font-weight:800;font-size:13px;text-align:right}
+.hc{display:flex;flex-wrap:wrap;gap:3px}.hc i{width:16px;height:16px;border-radius:4px;display:block}
+.sseg{max-width:100%;overflow-x:auto}
+.eps{display:flex;flex-direction:column;gap:2px}
+.epw.on{background:var(--s1);border-radius:12px}
+.ep{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:8px 8px;border:0;border-radius:12px;background:transparent;color:inherit;text-align:start;font:inherit}
+button.ep{cursor:pointer}button.ep:hover{background:var(--s1)}
+.ep.fut{opacity:.45}
+.ep .en{font-weight:800;color:var(--mute);font-size:14px;text-align:right;font-variant-numeric:tabular-nums}
+.ep .et b{display:block;font-weight:700;line-height:1.25}.ep .et small{color:var(--mute);font-size:13px}
+.es{min-width:44px;height:30px;padding:0 8px;border-radius:9px;display:grid;place-items:center;font-weight:800;font-size:14px;color:#fff;font-variant-numeric:tabular-nums}
+.es.no{background:var(--s1);border:1px dashed var(--ln);color:var(--mute)}
+.epe{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:4px 8px 12px 46px}
+.epe input[type=range]{flex:1 1 160px;accent-color:var(--gold)}.epe .sel{width:84px;height:40px}
 .chkts{display:flex;flex-direction:column;gap:10px}
 .chkt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px;align-items:center;padding:12px 14px;border-radius:16px;border:1px solid var(--ln);background:var(--s1);text-align:start;cursor:pointer}
 .chkt:hover{background:var(--s2)}.chkt .cstack{height:60px;margin:0;width:84px}.chkt .cstack img,.chkt .cstack i{width:40px;height:60px}

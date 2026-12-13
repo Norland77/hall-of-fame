@@ -55,6 +55,7 @@ function norm(f) {
   f.views = Array.isArray(f.views) ? f.views : [];
   f.tags = Array.isArray(f.tags) ? f.tags : [];
   f.genres = Array.isArray(f.genres) ? f.genres : [];
+  f.er = f.er && typeof f.er === 'object' && !Array.isArray(f.er) ? f.er : {};
   if (f.kind === 'series') { f.seasons = Math.max(1, Math.min(60, +f.seasons || 1)); for (const v of f.views) { v.ss = Array.isArray(v.ss) ? v.ss.slice(0, f.seasons) : []; while (v.ss.length < f.seasons) v.ss.push(null); } }
   if (!f.views.length) f.views.push(f.kind === 'series' ? { w: 'Netflix', lang: 'Дубляж', ss: Array(f.seasons).fill(null) } : { w: 'Netflix', lang: 'Дубляж', d: null });
   f.s = +f.s || 8; f.hue = +f.hue || 210;
@@ -65,7 +66,7 @@ function norm(f) {
   f.min = f.kind === 'film' && f.dur ? f.dur * Math.max(1, f.n) : 0;
   return f;
 }
-const DOC = ['ai', 'cols', 'plot', 't', 'kind', 'year', 'dir', 'dur', 'seasons', 'genres', 'imdb', 'poster', 'customCover', 'hue', 'st', 'pr', 'dropD', 's', 'tags', 'r', 'pinned', 'views'];
+const DOC = ['ai', 'cols', 'plot', 't', 'kind', 'year', 'dir', 'dur', 'seasons', 'genres', 'imdb', 'poster', 'customCover', 'hue', 'st', 'pr', 'dropD', 's', 'tags', 'r', 'pinned', 'views', 'er'];
 const toDoc = (f) => Object.fromEntries(DOC.map((k) => [k, f[k] ?? null]));
 async function api(path, method = 'GET', body) {
   const headers = {};
@@ -522,6 +523,46 @@ function renderAll() { renderCols(); renderBar(); renderList(); renderHero(); }
 
 /* ---------- detail sheet ---------- */
 let cur = null, vEdit = null, armed = null;
+/* ---------- серії: оцінки за кожну (f.er = {'s-e': 8.2}) ---------- */
+const EPS = {}; let epS = null, epEdit = null;
+const r1 = (x) => Math.round(x * 10) / 10;
+const avgOf = (a) => (a.length ? r1(a.reduce((x, y) => x + y, 0) / a.length) : null);
+const heatC = (v) => (v == null ? 'rgba(255,255,255,.06)' : `hsl(${Math.round(Math.max(0, Math.min(1, (v - 4) / 6)) * 130)} 62% ${v >= 9.5 ? 52 : 44}%)`);
+const epAvg = (f) => avgOf(Object.values(f.er).filter((x) => typeof x === 'number'));
+function loadEps(f) {
+  if (!f.imdb || EPS[f.imdb] !== undefined) return;
+  EPS[f.imdb] = null;
+  api('/meps?id=' + encodeURIComponent(f.imdb)).then((d) => { EPS[f.imdb] = d && Array.isArray(d.seasons) ? d : { seasons: [] }; }).catch(() => { EPS[f.imdb] = { seasons: [] }; })
+    .then(() => { if (cur && cur.imdb === f.imdb && $('#f-sheet').open) openSheet(cur.id); });
+}
+function epSection(f) {
+  if (f.kind !== 'series' || !f.imdb) return '';
+  const d = EPS[f.imdb];
+  if (!d) return '<div><p class="sec">Сезони й серії</p><p class="delta">Завантажую список серій…</p></div>';
+  if (!d.seasons.length) return '';
+  const own = isOwner(), now = today(), ss = d.seasons;
+  const mine = (s, e) => (typeof f.er[s + '-' + e] === 'number' ? f.er[s + '-' + e] : null);
+  if (!ss.some((x) => x.n === epS)) { const rated = ss.filter((x) => x.eps.some((e) => mine(x.n, e.e) != null)); epS = (rated.length ? rated[rated.length - 1] : ss[0]).n; }
+  const all = ss.flatMap((x) => x.eps.map((e) => ({ s: x.n, ...e, v: mine(x.n, e.e) })));
+  const rated = all.filter((e) => e.v != null), out = all.filter((e) => !e.d || e.d <= now);
+  const best = rated.slice().sort((a, b) => b.v - a.v)[0];
+  const heat = ss.map((x) => { const vs = x.eps.map((e) => mine(x.n, e.e)).filter((v) => v != null), a = avgOf(vs);
+    return `<button type="button" class="hrow${x.n === epS ? ' on' : ''}" data-fa="epsea" data-s="${x.n}" aria-label="Сезон ${x.n}${a != null ? ', середня ' + a.toFixed(1) : ''}"><b>S${x.n}</b><span class="hc">${x.eps.map((e) => { const v = mine(x.n, e.e); return `<i style="background:${heatC(v)}" title="S${x.n}E${e.e}${e.t ? ' · ' + esc(e.t) : ''}${v != null ? ' · ' + v.toFixed(1) : ''}"></i>`; }).join('')}</span><small>${a != null ? a.toFixed(1) : '—'}</small></button>`; }).join('');
+  const sea = ss.find((x) => x.n === epS);
+  const rows = sea.eps.map((e) => {
+    const k = epS + '-' + e.e, v = mine(epS, e.e), fut = e.d && e.d > now;
+    const meta = [fut ? 'вийде ' + fmtD(e.d) : fmtD(e.d), e.m ? e.m + ' хв' : '', e.imdb ? 'IMDb ' + e.imdb.toFixed(1) : ''].filter(Boolean).join(' · ');
+    const sc = `<span class="es${v == null ? ' no' : ''}" style="${v != null ? 'background:' + heatC(v) : ''}">${v != null ? v.toFixed(1) : '—'}</span>`;
+    const head = `<span class="en">${e.e}</span><span class="et"><b>${esc(e.t || 'Серія ' + e.e)}</b><small>${esc(meta)}</small></span>${sc}`;
+    const ed = epEdit === k ? `<div class="epe"><input type="range" min="1" max="10" step="0.1" id="fe-er" value="${v != null ? v : (mine(epS, e.e - 1) ?? f.s)}" aria-label="Оцінка серії"><input class="sel" type="number" min="1" max="10" step="0.1" id="fe-ern" value="${(v != null ? v : (mine(epS, e.e - 1) ?? f.s)).toFixed(1)}" aria-label="Оцінка числом"><button class="btn sm" type="button" data-fa="epsave" data-k="${k}">Зберегти</button>${v != null ? `<button class="btn sm gl" type="button" data-fa="epdel" data-k="${k}">Прибрати</button>` : ''}</div>` : '';
+    return own && !fut ? `<div class="epw${epEdit === k ? ' on' : ''}"><button type="button" class="ep" data-fa="epedit" data-k="${k}" aria-expanded="${epEdit === k}">${head}</button>${ed}</div>` : `<div class="epw"><div class="ep${fut ? ' fut' : ''}">${head}</div></div>`;
+  }).join('');
+  const sv = avgOf(sea.eps.map((e) => mine(epS, e.e)).filter((v) => v != null));
+  const sum = rated.length ? `Оцінено ${rated.length} з ${out.length} серій · середня ${avgOf(rated.map((e) => e.v)).toFixed(1)}${best ? ` · найкраща S${best.s}E${best.e}${best.t ? ' «' + esc(best.t) + '»' : ''} — ${best.v.toFixed(1)}` : ''}` : (own ? 'Натисни на серію, щоб поставити оцінку, наприклад 8.2' : 'Оцінок за серії ще немає');
+  return `<div><p class="sec">Сезони й серії</p><p class="delta" style="margin:0 0 10px">${sum}</p><div class="heat">${heat}</div>
+<div class="seg sseg" role="group" aria-label="Сезон">${ss.map((x) => `<button type="button" data-fa="epsea" data-s="${x.n}" aria-pressed="${x.n === epS}">S${x.n}</button>`).join('')}</div>
+<p class="delta" style="margin:10px 0 6px">Сезон ${epS} · ${sea.eps.length} серій${sv != null ? ' · середня ' + sv.toFixed(1) : ''}</p><div class="eps">${rows}</div></div>`;
+}
 function ladder(f) {
   const own = isOwner();
   const done = f.views.filter((v) => complete(f, v)).map((v) => vDate(f, v)).sort();
@@ -557,7 +598,7 @@ function viewBlock(f, v, vi) {
   return `<div class="runb"><div class="runh"><span><b>Перегляд ${vi + 1} · ${esc(v.w)}</b><small style="display:block">${esc(v.lang)} · ${note}</small></span>${del}</div><div class="ssg">${chips}</div>${ed}</div>`;
 }
 function openSheet(id) {
-  const f = films.find((x) => x.id === id); if (!f) return; if (cur !== f) { vEdit = null; armed = null; colEdit = false; } cur = f;
+  const f = films.find((x) => x.id === id); if (!f) return; if (cur !== f) { vEdit = null; armed = null; colEdit = false; epS = null; epEdit = null; } cur = f; if (f.kind === 'series') loadEps(f);
   const own = isOwner(), top = pantheon(), rank = top.indexOf(f), lv = LV[f.lv];
   const views = f.views.map((v, vi) => [v, vi]).reverse();
   const facts = f.kind === 'film'
@@ -570,13 +611,14 @@ function openSheet(id) {
   if (o.box && f.kind === 'film') facts.push(['Касові збори (США)', o.box]);
   const plot = f.plot || o.plot;
   $('#f-shin').innerHTML = `<div class="shhead"><span class="cv"><img src="${esc(cover(f))}" alt="Постер ${esc(f.t)}"></span>
-<div><h3>${esc(f.t)}</h3><div class="row" style="gap:8px">${ring(f.s, 'sm')}<span style="color:var(--mute);font-size:14px">${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}${f.dir ? `<br>${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}` : ''}</span></div></div></div>
+<div><h3>${esc(f.t)}</h3><div class="row" style="gap:8px">${ring(f.s, 'sm')}<span style="color:var(--mute);font-size:14px">${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}${f.kind === 'series' && epAvg(f) != null ? `<br>за серіями ${epAvg(f).toFixed(1)}` : ''}${f.dir ? `<br>${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}` : ''}</span></div></div></div>
 ${rates(f)}
 ${f.st === 'done' ? `<div class="lvl">${medal(f.lv, 44)}<div><b>${esc(lv.n)}</b><span>${esc(lv.d)}</span></div></div>
 <div><p class="sec">${f.kind === 'series' ? 'Шлях до культового: перегляд зараховується, коли позначено всі сезони' : 'Шлях до культового: кожен повний перегляд — наступна медаль'}</p><div class="runb">${ladder(f)}</div></div>
 <div><p class="sec">Перегляди</p><div style="display:flex;flex-direction:column;gap:8px">${views.map(([v, vi]) => viewBlock(f, v, vi)).join('')}</div>
 ${own ? `<div class="mini" id="f-mini" style="margin-top:10px"><label class="vh" for="fm-w">Де дивився</label><select class="sel" id="fm-w">${WH.map((w) => `<option${w === f.w ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select><label class="vh" for="fm-l">Мова</label><select class="sel" id="fm-l">${LANG.map((l) => `<option${l === f.lang ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><label class="vh" for="fm-d">${f.kind === 'series' ? 'Перший сезон переглянуто' : 'Дата перегляду'}</label><input class="sel" id="fm-d" type="date" value="${today()}"><button class="btn sm" type="button" data-fa="vadd">${f.kind === 'series' ? 'Почати новий перегляд (S1 позначено)' : 'Додати перегляд'}</button></div>` : ''}</div>`
   : `<div class="lvl" style="display:block"><b>Кинув на ${f.pr}%</b><span>${fmtD(f.d)} · ${esc(f.w)}</span><div class="prog" style="margin-top:10px"><i style="width:${f.pr}%"></i></div></div>`}
+${epSection(f)}
 ${plot ? `<div><p class="sec">Про що</p><p class="plot">${esc(plot)}</p></div>` : ''}
 <div class="facts">${facts.map(([a, b, w]) => `<div${w ? ' class="wide"' : ''}><span>${a}</span><strong>${esc(b)}</strong></div>`).join('')}</div>
 ${colSection(f)}
@@ -704,7 +746,7 @@ async function commit(f, mutate, msg, ic) {
   try { await save(f); } catch (err) { Object.assign(f, JSON.parse(snap)); norm(f); return fail(err); }
   afterChange(f, msg, ic);
 }
-const OWN = new Set(['chkadd', 'sugrun', 'sugyes', 'sugno', 'colhide', 'colunhide', 'inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
+const OWN = new Set(['epedit', 'epsave', 'epdel', 'chkadd', 'sugrun', 'sugyes', 'sugno', 'colhide', 'colunhide', 'inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-fa],[data-fset],[data-fopen],[data-fsug],[data-fcol]'); if (!b) return;
   if (b.dataset.fcol) { const id = b.dataset.fcol; ui.col = ui.col === id && !b.closest('#f-shin') ? 'all' : id; if ($('#f-sheet').open) $('#f-sheet').close(); if ($('#f-colp').open) $('#f-colp').close(); renderCols(); renderList(); $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); return; }
@@ -715,6 +757,16 @@ document.addEventListener('click', async (e) => {
   if (OWN.has(a) && !isOwner()) return;
   if (a !== 'del' && a !== 'vdel') armed = null;
   const f = cur;
+  if (a === 'epsea') { epS = +b.dataset.s; epEdit = null; openSheet(cur.id); return; }
+  if (a === 'epedit') { epEdit = epEdit === b.dataset.k ? null : b.dataset.k; openSheet(cur.id); const n = $('#fe-ern'); if (n) n.focus(); return; }
+  if (a === 'epsave' || a === 'epdel') {
+    const k = b.dataset.k, [S, E] = k.split('-');
+    const v = a === 'epdel' ? null : r1(Math.max(1, Math.min(10, parseFloat(String($('#fe-ern').value).replace(',', '.')) || 0)));
+    if (a === 'epsave' && !(v >= 1)) return;
+    epEdit = null;
+    await commit(cur, (x) => { if (v == null) delete x.er[k]; else x.er[k] = v; }, v == null ? `S${S}E${E} — оцінку прибрано` : `S${S}E${E} — ${v.toFixed(1)}`);
+    return;
+  }
   if (a === 'colpanel') { ui.chk = null; renderCols(); $('#f-colp').showModal(); if (!LISTS) loadLists().then(() => $('#f-colp').open && renderCols()); }
   else if (a === 'chk') { ui.chk = b.dataset.l; renderCols(); $('#f-colpin').scrollTop = 0; $('#f-colp').scrollTop = 0; }
   else if (a === 'chkback') { ui.chk = null; renderCols(); }
@@ -827,6 +879,11 @@ $('#f-file').addEventListener('change', async (e) => {
     if (old && old.includes('/covers/')) sb.storage.from('covers').remove([old.split('/covers/')[1]]);
   } catch (err) { fail(err); }
 });
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'fe-er') $('#fe-ern').value = (+e.target.value).toFixed(1);
+  else if (e.target.id === 'fe-ern') { const v = parseFloat(String(e.target.value).replace(',', '.')); if (v >= 1 && v <= 10) $('#fe-er').value = v; }
+});
+document.addEventListener('keydown', (e) => { if (e.target.id === 'fe-ern' && e.key === 'Enter') { e.preventDefault(); const b = $('[data-fa=epsave]'); if (b) b.click(); } });
 $('#fe-tag').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#fe-tagb').click(); } });
 $('#f-tag').addEventListener('change', (e) => { ui.tag = e.target.value; renderList(); });
 for (const d of [$('#f-sheet'), $('#f-ed'), $('#f-cold'), $('#f-inb'), $('#f-colp')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });

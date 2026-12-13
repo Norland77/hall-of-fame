@@ -6,6 +6,7 @@ import { z } from 'zod';
 //   GET /img/<image_id>   → обкладинка з IGDB з CORS-заголовками (для сторінки і 3D-сцени)
 //   GET /msearch?q=назва  → пошук фільму чи серіалу (IMDb suggestions, без ключа)
 //   GET /mdetail?id=tt…   → українська назва, режисер, тривалість, жанри (Wikidata), сезони (TVmaze)
+//   GET /meps?id=tt…       → серії серіалу по сезонах (TVmaze) з оцінками IMDb кожної серії (OMDb)
 //   GET /mratings?ids=tt… → IMDb, Metascore, Rotten Tomatoes, нагороди (OMDb, кеш на добу)
 //   GET /ginfo?ids=1,2    → ігри з IGDB: оцінка критиків і гравців, розробник, жанри, час проходження
 //   GET /msignals?ids=tt… → теми й жанри з Wikidata (для автоколекцій), одним запитом
@@ -34,6 +35,7 @@ export default {
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
       if (url.pathname === '/msearch') return await msearch(url, ctx, cors);
       if (url.pathname === '/mdetail') return await mdetail(url, ctx, cors);
+      if (url.pathname === '/meps') return await meps(url, env, ctx, cors);
       if (url.pathname === '/mratings') return await mratings(url, env, ctx, cors);
       if (url.pathname === '/ginfo') return await ginfo(url, env, ctx, cors);
       if (url.pathname === '/msignals') return await msignals(url, ctx, cors);
@@ -266,6 +268,37 @@ async function omdb(id, env, ctx) {
     const rt = (d.Ratings || []).find((x) => x.Source === 'Rotten Tomatoes');
     return { genre: num(d.Genre), lang: num(d.Language), imdb: num(d.imdbRating), votes: num(d.imdbVotes), meta: num(d.Metascore), rt: rt ? rt.Value : null, awards: num(d.Awards), box: num(d.BoxOffice), actors: num(d.Actors), plot: num(d.Plot), writer: num(d.Writer), country: num(d.Country) };
   });
+}
+async function meps(url, env, ctx, cors) {
+  const id = url.searchParams.get('id') || '';
+  if (!/^tt\d{4,10}$/.test(id)) return json({ error: 'bad id' }, 400, cors);
+  const out = await cached('meps1?id=' + id, 43200, ctx, async () => {
+    const lr = await fetch(`https://api.tvmaze.com/lookup/shows?imdb=${id}`, { redirect: 'follow' });
+    if (!lr.ok) return { seasons: [] };
+    const show = await lr.json();
+    const er = await fetch(`https://api.tvmaze.com/shows/${show.id}/episodes`);
+    const eps = er.ok ? await er.json() : [];
+    const by = new Map();
+    for (const e of eps) {
+      if (!e.season || !e.number) continue;
+      if (!by.has(e.season)) by.set(e.season, []);
+      by.get(e.season).push({ e: e.number, t: e.name || null, d: e.airdate || null, m: e.runtime || null });
+    }
+    const nums = [...by.keys()].sort((a, b) => a - b);
+    if (env.OMDB_KEY) {
+      await Promise.all(nums.slice(0, 30).map(async (n) => {
+        try {
+          const r = await fetch(`https://www.omdbapi.com/?i=${id}&Season=${n}&apikey=${encodeURIComponent(env.OMDB_KEY)}`);
+          const d = await r.json();
+          if (d.Response !== 'True') return;
+          const map = new Map((d.Episodes || []).map((x) => [+x.Episode, num(x.imdbRating)]));
+          for (const e of by.get(n)) { const v = map.get(e.e); if (v) e.imdb = +v; }
+        } catch (err) { /* без оцінок IMDb */ }
+      }));
+    }
+    return { seasons: nums.map((n) => ({ n, eps: by.get(n).sort((a, b) => a.e - b.e) })) };
+  });
+  return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
 }
 async function mratings(url, env, ctx, cors) {
   if (!env.OMDB_KEY) return json({}, 200, cors);
