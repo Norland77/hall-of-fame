@@ -62,11 +62,17 @@ function norm(f) {
   const last = f.views[f.views.length - 1];
   f.w = last.w; f.lang = last.lang;
   f.n = f.views.filter((v) => complete(f, v)).length;
-  if (f.st === 'drop') { f.d = f.dropD || today(); f.lv = null; } else { f.st = 'done'; const ds = f.views.map((v) => vDate(f, v)).filter(Boolean).sort(); f.d = ds.pop() || today(); f.lv = f.n >= 3 ? 'full' : f.n === 2 ? 'dlc' : 'story'; }
+  if (f.st === 'watch' && f.kind !== 'series') f.st = 'done';
+  if (f.st === 'watch') {
+    const er = Object.values(f.er || {}).filter((x) => typeof x === 'number');
+    f.s = er.length ? Math.round(er.reduce((a, b) => a + b, 0) / er.length * 10) / 10 : 0;
+    const ds = [f.wD, ...f.views.map((v) => vDate(f, v))].filter(Boolean).sort();
+    f.d = ds.pop() || today(); f.lv = null; f.pinned = false;
+  } else if (f.st === 'drop') { f.d = f.dropD || today(); f.lv = null; } else { f.st = 'done'; const ds = f.views.map((v) => vDate(f, v)).filter(Boolean).sort(); f.d = ds.pop() || today(); f.lv = f.n >= 3 ? 'full' : f.n === 2 ? 'dlc' : 'story'; }
   f.min = f.kind === 'film' && f.dur ? f.dur * Math.max(1, f.n) : 0;
   return f;
 }
-const DOC = ['ai', 'cols', 'plot', 't', 'kind', 'year', 'dir', 'dur', 'seasons', 'genres', 'imdb', 'poster', 'customCover', 'hue', 'st', 'pr', 'dropD', 's', 'tags', 'r', 'pinned', 'views', 'er'];
+const DOC = ['ai', 'cols', 'plot', 't', 'kind', 'year', 'dir', 'dur', 'seasons', 'genres', 'imdb', 'poster', 'customCover', 'hue', 'st', 'pr', 'dropD', 's', 'tags', 'r', 'pinned', 'views', 'er', 'wD'];
 const toDoc = (f) => Object.fromEntries(DOC.map((k) => [k, f[k] ?? null]));
 async function api(path, method = 'GET', body) {
   const headers = {};
@@ -151,7 +157,7 @@ const RF = {
   kind: ['Тип', 'kind'], st: ['Статус', 'st'], dir: ['Режисер', 'text'], w: ['Де дивився', 'text'], lang: ['Мова перегляду', 'text'], tag: ['Тег', 'text'], genre: ['Жанр', 'text'], country: ['Країна (англ.)', 'text'],
 };
 const OPS = { num: [['>=', 'не менше'], ['<=', 'не більше'], ['=', 'дорівнює']], text: [['has', 'містить'], ['not', 'не містить']], kind: [['=', 'це']], st: [['=', 'це']] };
-const ENUMV = { kind: [['film', 'фільм'], ['series', 'серіал']], st: [['done', 'переглянуто'], ['drop', 'закинуто']] };
+const ENUMV = { kind: [['film', 'фільм'], ['series', 'серіал']], st: [['watch', 'переглядаю'], ['done', 'переглянуто'], ['drop', 'закинуто']] };
 function fval(f, k) {
   const o = rt(f) || {};
   switch (k) {
@@ -304,13 +310,13 @@ function chkTiles() {
 function renderChk() {
   const l = LISTS && LISTS.lists.find((x) => x.id === ui.chk); if (!l) { ui.chk = null; return false; }
   const own = isOwner(), m = seenMap(), n = chkCount(l, m);
-  const st = (x) => { const f = m.get(x.imdb); return !f ? 'todo' : f.st === 'done' ? 'seen' : 'drop'; };
+  const st = (x) => { const f = m.get(x.imdb); return !f ? 'todo' : f.st === 'done' ? 'seen' : f.st; };
   const cnt = { all: l.items.length, todo: l.items.filter((x) => st(x) !== 'seen').length, seen: n };
   const items = l.items.filter((x) => ui.chkF === 'all' || (ui.chkF === 'seen' ? st(x) === 'seen' : st(x) !== 'seen'));
   const sub = (x) => [x.y, l.id === 'top250' ? 'IMDb ' + x.r : x.aw && x.aw !== x.y ? 'нагорода ' + x.aw : null].filter(Boolean).join(' · ');
   const row = (x) => {
     const s = st(x), f = m.get(x.imdb);
-    const body = `<span class="n">${x.n}</span>${x.p ? `<img src="${esc(x.p.replace('SX600', 'SX120'))}" alt="" loading="lazy">` : '<span class="ph"></span>'}<span><b>${esc(x.t || x.en)}</b><small>${esc(sub(x))}${s === 'drop' ? ' · закинуто' : ''}</small></span>`;
+    const body = `<span class="n">${x.n}</span>${x.p ? `<img src="${esc(x.p.replace('SX600', 'SX120'))}" alt="" loading="lazy">` : '<span class="ph"></span>'}<span><b>${esc(x.t || x.en)}</b><small>${esc(sub(x))}${s === 'drop' ? ' · закинуто' : s === 'watch' ? ' · переглядаю' : ''}</small></span>`;
     if (s === 'seen') return `<button type="button" class="chkr ok" data-fopen="${f.id}" aria-label="${esc(x.t || x.en)}: переглянуто, відкрити картку">${body}<span class="ck"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></button>`;
     return `<div class="chkr${s === 'drop' ? ' dr' : ''}">${body}${own && s === 'todo' ? `<button type="button" class="btn sm gl" data-fa="chkadd" data-i="${esc(x.imdb)}" aria-label="Додати «${esc(x.t || x.en)}» в зал">+ Додати</button>` : `<a class="btn sm gl" href="https://www.imdb.com/title/${esc(x.imdb)}/" target="_blank" rel="noopener">IMDb</a>`}</div>`;
   };
@@ -456,7 +462,9 @@ const ICON = {
   re: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5"/></svg>',
 };
 const pantheon = () => { const done = films.filter((f) => f.st === 'done'); const pin = done.filter((f) => f.pinned).sort((a, b) => b.s - a.s); const rest = done.filter((f) => !f.pinned).sort((a, b) => b.s - a.s || b.d.localeCompare(a.d)); return [...pin, ...rest].slice(0, 3); };
-const meta = (f) => [KIND[f.kind], f.year, f.st === 'done' ? pl(Math.max(1, f.n)) : null].filter(Boolean).join(' · ');
+const watchAt = (f) => { const v = f.views[f.views.length - 1], k = v && v.ss ? v.ss.filter(Boolean).length : 0; return { k, cur: Math.min(f.seasons, k + 1), p: Math.round(k / f.seasons * 100) }; };
+const meta = (f) => [KIND[f.kind], f.year, f.st === 'done' ? pl(Math.max(1, f.n)) : f.st === 'watch' ? `сезон ${watchAt(f).cur} з ${f.seasons}` : null].filter(Boolean).join(' · ');
+const scoreT = (f) => (f.st === 'watch' && !f.s ? '—' : f.s.toFixed(1));
 const size = (f) => (f.kind === 'series' ? sl(f.seasons) : f.dur ? hm(f.dur) : '');
 
 /* ---------- render ---------- */
@@ -483,7 +491,7 @@ ${f.r ? `<p class="lede">${esc(f.r)}</p>` : ''}
 const seg = (id, items, key) => { $(id).innerHTML = items.map(([k, l]) => `<button type="button" data-fset="${key}:${k}" aria-pressed="${ui[key] === k}">${l}</button>`).join(''); };
 function renderBar() {
   const c = (s) => films.filter((f) => f.st === s).length;
-  seg('#f-segS', [['done', `Переглянуті <span style="opacity:.6">${c('done')}</span>`], ['drop', `Закинуті <span style="opacity:.6">${c('drop')}</span>`]], 'st');
+  seg('#f-segS', [...(c('watch') || ui.st === 'watch' ? [['watch', `Переглядаю <span style="opacity:.6">${c('watch')}</span>`]] : []), ['done', `Переглянуті <span style="opacity:.6">${c('done')}</span>`], ['drop', `Закинуті <span style="opacity:.6">${c('drop')}</span>`]], 'st');
   seg('#f-segK', [['all', 'Усе'], ['film', 'Фільми'], ['series', 'Серіали']], 'kind');
   seg('#f-segV', [['grid', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span class="vh">Сітка</span>'], ['list', '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span class="vh">Список</span>']], 'view');
   $('#f-n').hidden = ui.st !== 'done';
@@ -507,22 +515,29 @@ function renderList() {
   const list = filtered(); const top = pantheon();
   if (!list.length) { $('#f-out').innerHTML = `<p class="empty">${films.length ? 'Нічого не знайдено. Спробуй змінити фільтри або пошук.' : 'Колекція поки порожня.'}</p>`; return; }
   if (ui.view === 'grid') {
-    $('#f-out').innerHTML = `<div class="grid">${list.map((f) => `<button type="button" class="card${f.st === 'drop' ? ' drop' : ''}" data-fopen="${f.id}" aria-label="${esc(f.t)}, оцінка ${f.s.toFixed(1)}">
-<span class="cv"><img src="${esc(cover(f))}" alt="" loading="lazy">${f.st === 'drop' ? `<span class="badge">Кинув на ${f.pr}%</span>` : ''}${top.includes(f) ? `<span class="pin" title="У пантеоні">${ICON.pin}</span>` : ''}</span>
-<span class="cm"><b>${esc(f.t)}</b><span class="s">${f.s.toFixed(1)}</span><small>${esc(meta(f))}</small></span>
-${f.st === 'drop' ? `<span class="prog" aria-hidden="true"><i style="width:${f.pr}%"></i></span>` : ''}</button>`).join('')}</div>`;
+    $('#f-out').innerHTML = `<div class="grid">${list.map((f) => `<button type="button" class="card${f.st === 'drop' ? ' drop' : ''}" data-fopen="${f.id}" aria-label="${esc(f.t)}${f.st === 'watch' ? ', переглядаю' : ''}, оцінка ${f.s.toFixed(1)}">
+<span class="cv"><img src="${esc(cover(f))}" alt="" loading="lazy">${f.st === 'drop' ? `<span class="badge">Кинув на ${f.pr}%</span>` : f.st === 'watch' ? `<span class="badge wt">Переглядаю · S${watchAt(f).cur}</span>` : ''}${top.includes(f) ? `<span class="pin" title="У пантеоні">${ICON.pin}</span>` : ''}</span>
+<span class="cm"><b>${esc(f.t)}</b><span class="s">${scoreT(f)}</span><small>${esc(meta(f))}</small></span>
+${f.st === 'drop' ? `<span class="prog" aria-hidden="true"><i style="width:${f.pr}%"></i></span>` : f.st === 'watch' ? `<span class="prog wt" aria-hidden="true"><i style="width:${watchAt(f).p}%"></i></span>` : ''}</button>`).join('')}</div>`;
   } else {
     $('#f-out').innerHTML = `<div class="list">${list.map((f) => `<button type="button" class="li" data-fopen="${f.id}"><img src="${esc(cover(f))}" alt="">
 <span><span class="t">${esc(f.t)}</span><small>${esc([KIND[f.kind], f.year, f.dir].filter(Boolean).join(' · '))}</small></span>
 <span class="hide">${imdbN(f) ? `IMDb ${rt(f).imdb}` : esc(f.w)}<small>${imdbN(f) ? esc(f.w) : esc(f.lang)}</small></span>
-<span class="hide">${f.st === 'done' ? `${pl(Math.max(1, f.n))}<small>останній ${fmtD(f.d)}</small>` : `Кинув на ${f.pr}%<small>${fmtD(f.d)}</small>`}</span>
-<span class="s">${f.s.toFixed(1)}</span></button>`).join('')}</div>`;
+<span class="hide">${f.st === 'watch' ? `Сезон ${watchAt(f).cur} з ${f.seasons}<small>переглядаю</small>` : f.st === 'done' ? `${pl(Math.max(1, f.n))}<small>останній ${fmtD(f.d)}</small>` : `Кинув на ${f.pr}%<small>${fmtD(f.d)}</small>`}</span>
+<span class="s">${scoreT(f)}</span></button>`).join('')}</div>`;
   }
 }
 function renderAll() { renderCols(); renderBar(); renderList(); renderHero(); }
 
 /* ---------- detail sheet ---------- */
-let cur = null, vEdit = null, armed = null;
+let cur = null, vEdit = null, armed = null, finEdit = false;
+function watchBlock(f) {
+  const own = isOwner(), w = watchAt(f), vi = f.views.length - 1, a = epAvg(f);
+  const fin = own && finEdit ? `<div class="epe" style="padding:12px 0 0"><span style="flex-basis:100%;color:var(--mute);font-size:14px">Фінальна оцінка серіалу${a != null ? ` (за серіями ${a.toFixed(1)})` : ''}</span><input type="range" min="1" max="10" step="0.1" id="fe-fr" value="${a != null ? a : 8}" aria-label="Фінальна оцінка"><input class="sel" type="number" min="1" max="10" step="0.1" id="fe-frn" value="${(a != null ? a : 8).toFixed(1)}" aria-label="Оцінка числом"><button class="btn sm" type="button" data-fa="finok">Завершити</button><button class="btn sm gl" type="button" data-fa="finish">Скасувати</button></div>` : '';
+  return `<div class="lvl" style="display:block"><b>Переглядаю</b><span>Сезон ${w.cur} з ${f.seasons}${f.wD ? ' · почав ' + fmtD(f.wD) : ''}${a != null ? ' · за серіями ' + a.toFixed(1) : ''}</span><div class="prog wt" style="margin-top:10px"><i style="width:${w.p}%"></i></div>
+${own && !finEdit ? '<div class="row" style="gap:8px;margin-top:12px"><button class="btn sm" type="button" data-fa="finish">Завершити серіал</button><button class="btn sm gl" type="button" data-fa="quit">Закинути</button></div>' : ''}${fin}</div>
+<div><p class="sec">Сезони: познач, коли додивився сезон</p>${viewBlock(f, f.views[vi], vi)}</div>`;
+}
 /* ---------- серії: оцінки за кожну (f.er = {'s-e': 8.2}) ---------- */
 const EPS = {}; let epS = null, epEdit = null;
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -598,7 +613,7 @@ function viewBlock(f, v, vi) {
   return `<div class="runb"><div class="runh"><span><b>Перегляд ${vi + 1} · ${esc(v.w)}</b><small style="display:block">${esc(v.lang)} · ${note}</small></span>${del}</div><div class="ssg">${chips}</div>${ed}</div>`;
 }
 function openSheet(id) {
-  const f = films.find((x) => x.id === id); if (!f) return; if (cur !== f) { vEdit = null; armed = null; colEdit = false; epS = null; epEdit = null; } cur = f; if (f.kind === 'series') loadEps(f);
+  const f = films.find((x) => x.id === id); if (!f) return; if (cur !== f) { vEdit = null; armed = null; colEdit = false; epS = null; epEdit = null; finEdit = false; } cur = f; if (f.kind === 'series') loadEps(f);
   const own = isOwner(), top = pantheon(), rank = top.indexOf(f), lv = LV[f.lv];
   const views = f.views.map((v, vi) => [v, vi]).reverse();
   const facts = f.kind === 'film'
@@ -611,9 +626,9 @@ function openSheet(id) {
   if (o.box && f.kind === 'film') facts.push(['Касові збори (США)', o.box]);
   const plot = f.plot || o.plot;
   $('#f-shin').innerHTML = `<div class="shhead"><span class="cv"><img src="${esc(cover(f))}" alt="Постер ${esc(f.t)}"></span>
-<div><h3>${esc(f.t)}</h3><div class="row" style="gap:8px">${ring(f.s, 'sm')}<span style="color:var(--mute);font-size:14px">${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}${f.kind === 'series' && epAvg(f) != null ? `<br>за серіями ${epAvg(f).toFixed(1)}` : ''}${f.dir ? `<br>${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}` : ''}</span></div></div></div>
+<div><h3>${esc(f.t)}</h3><div class="row" style="gap:8px">${f.st === 'watch' && !f.s ? '' : ring(f.s, 'sm')}<span style="color:var(--mute);font-size:14px">${KIND[f.kind]}${f.year ? ' · ' + f.year : ''}${f.kind === 'series' && epAvg(f) != null ? `<br>за серіями ${epAvg(f).toFixed(1)}` : ''}${f.dir ? `<br>${f.kind === 'series' ? 'автор' : 'реж.'} ${esc(f.dir)}` : ''}</span></div></div></div>
 ${rates(f)}
-${f.st === 'done' ? `<div class="lvl">${medal(f.lv, 44)}<div><b>${esc(lv.n)}</b><span>${esc(lv.d)}</span></div></div>
+${f.st === 'watch' ? watchBlock(f) : f.st === 'done' ? `<div class="lvl">${medal(f.lv, 44)}<div><b>${esc(lv.n)}</b><span>${esc(lv.d)}</span></div></div>
 <div><p class="sec">${f.kind === 'series' ? 'Шлях до культового: перегляд зараховується, коли позначено всі сезони' : 'Шлях до культового: кожен повний перегляд — наступна медаль'}</p><div class="runb">${ladder(f)}</div></div>
 <div><p class="sec">Перегляди</p><div style="display:flex;flex-direction:column;gap:8px">${views.map(([v, vi]) => viewBlock(f, v, vi)).join('')}</div>
 ${own ? `<div class="mini" id="f-mini" style="margin-top:10px"><label class="vh" for="fm-w">Де дивився</label><select class="sel" id="fm-w">${WH.map((w) => `<option${w === f.w ? ' selected' : ''}>${esc(w)}</option>`).join('')}</select><label class="vh" for="fm-l">Мова</label><select class="sel" id="fm-l">${LANG.map((l) => `<option${l === f.lang ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select><label class="vh" for="fm-d">${f.kind === 'series' ? 'Перший сезон переглянуто' : 'Дата перегляду'}</label><input class="sel" id="fm-d" type="date" value="${today()}"><button class="btn sm" type="button" data-fa="vadd">${f.kind === 'series' ? 'Почати новий перегляд (S1 позначено)' : 'Додати перегляд'}</button></div>` : ''}</div>`
@@ -640,17 +655,24 @@ function afterChange(f, msg, ic) { norm(f); renderAll(); stage.sync(); openSheet
 const F = $('#f-edf');
 const chips = (name, opts, type = 'radio') => opts.map(([v, l]) => `<label><input type="${type}" name="${name}" value="${esc(v)}"><span>${esc(l)}</span></label>`).join('');
 $('#fe-kind').innerHTML = chips('kind', [['film', 'Фільм'], ['series', 'Серіал']]);
-$('#fe-st').innerHTML = chips('st', [['done', 'Переглянуто'], ['drop', 'Закинуто']]);
+$('#fe-st').innerHTML = chips('st', [['watch', 'Переглядаю'], ['done', 'Переглянуто'], ['drop', 'Закинуто']]);
+let formKind = null;
 F.w.innerHTML = WH.map((w) => `<option>${esc(w)}</option>`).join('');
 F.lang.innerHTML = LANG.map((l) => `<option>${esc(l)}</option>`).join('');
 F.s.addEventListener('input', () => { $('#fe-so').textContent = (+F.s.value).toFixed(1); });
 F.pr.addEventListener('input', () => { $('#fe-pro').textContent = F.pr.value + '%'; });
 let editing = null, picked = null;
 function syncForm() {
-  const series = F.kind.value === 'series', drop = F.st.value === 'drop';
+  const series = F.kind.value === 'series';
+  if (formKind !== null && formKind !== F.kind.value && !editing) F.st.value = series ? 'watch' : 'done';
+  if (!series && F.st.value === 'watch') F.st.value = 'done';
+  formKind = F.kind.value;
+  const drop = F.st.value === 'drop', watch = F.st.value === 'watch';
+  F.querySelector('[name=st][value=watch]').parentElement.hidden = !series;
   $('#fe-sw').hidden = !series;
   $('#fe-dw').hidden = drop || (series && !!editing);
-  $('#fe-dl').textContent = series ? 'Коли додивився (усі сезони)' : 'Дата перегляду';
+  $('#fe-dl').textContent = watch ? 'Коли почав дивитись' : series ? 'Коли додивився (усі сезони)' : 'Дата перегляду';
+  $('#fe-s').closest('.f').hidden = watch;
   $('#fe-drw').hidden = !drop; $('#fe-prw').hidden = !drop;
 }
 F.addEventListener('change', (e) => { if (e.target.name === 'kind' || e.target.name === 'st') syncForm(); });
@@ -696,7 +718,7 @@ function openEd(f) {
   $('#fe-tg').innerHTML = chips('tags', [...new Set([...TAGS, ...films.flatMap((x) => x.tags), ...v.tags])].map((t) => [t, t]), 'checkbox'); $('#fe-tag').value = '';
   for (const c of F.querySelectorAll('[name=tags]')) c.checked = v.tags.includes(c.value);
   $('#fe-so').textContent = (+v.s).toFixed(1); $('#fe-pro').textContent = (v.pr || 40) + '%';
-  syncForm(); if ($('#f-sheet').open && !f) $('#f-sheet').close(); $('#f-ed').showModal(); F.t.focus();
+  formKind = null; syncForm(); if ($('#f-sheet').open && !f) $('#f-sheet').close(); $('#f-ed').showModal(); F.t.focus();
 }
 F.addEventListener('submit', async (e) => {
   e.preventDefault(); if (!isOwner()) return;
@@ -704,7 +726,7 @@ F.addEventListener('submit', async (e) => {
   const kind = F.kind.value, st = F.st.value, seasons = Math.max(1, Math.min(60, parseInt(F.seasons.value, 10) || 1));
   const year = parseInt(F.year.value, 10);
   let hue = 0; for (const ch of t) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
-  const data = { plot: picked ? picked.plot || null : null, t, kind, st, s: +F.s.value, r: F.r.value.trim(), year: year > 1870 && year < 2100 ? year : null, seasons: kind === 'series' ? seasons : null, pr: +F.pr.value, dropD: st === 'drop' ? (F.dd.value || today()) : null, tags: [...F.querySelectorAll('[name=tags]:checked')].map((c) => c.value), imdb: picked ? picked.imdb : null, poster: picked ? picked.poster : null, dir: picked ? picked.dir || null : null, dur: picked ? picked.dur || null : null, genres: picked ? picked.genres || [] : [] };
+  const data = { plot: picked ? picked.plot || null : null, t, kind, st, s: +F.s.value, r: F.r.value.trim(), year: year > 1870 && year < 2100 ? year : null, seasons: kind === 'series' ? seasons : null, pr: +F.pr.value, dropD: st === 'drop' ? (F.dd.value || today()) : null, wD: st === 'watch' ? (editing && editing.wD) || F.d.value || today() : (editing ? editing.wD || null : null), tags: [...F.querySelectorAll('[name=tags]:checked')].map((c) => c.value), imdb: picked ? picked.imdb : null, poster: picked ? picked.poster : null, dir: picked ? picked.dir || null : null, dur: picked ? picked.dur || null : null, genres: picked ? picked.genres || [] : [] };
   const btn = $('#fe-ok'); btn.disabled = true; $('#fe-err').textContent = '';
   const before = pantheon().map((x) => x.id).join(), wasEditing = !!editing, date = F.d.value || today();
   const snap = editing ? JSON.stringify(toDoc(editing)) : null;
@@ -731,7 +753,7 @@ F.addEventListener('submit', async (e) => {
   if (inP) ui.sel = after.indexOf(f);
   renderAll(); stage.sync();
   if (wasEditing) openSheet(f.id);
-  toast(inP ? `${f.t} — у пантеоні, місце ${ROM[after.indexOf(f)]}` : wasEditing ? 'Зміни збережено' : f.st === 'drop' ? `${f.t} — у закинутих` : `${f.t} внесено в зал`, inP ? medal('full', 22) : '');
+  toast(inP ? `${f.t} — у пантеоні, місце ${ROM[after.indexOf(f)]}` : wasEditing ? 'Зміни збережено' : f.st === 'drop' ? `${f.t} — у закинутих` : f.st === 'watch' ? `${f.t} — переглядаєш` : `${f.t} внесено в зал`, inP ? medal('full', 22) : '');
   if (f.imdb && !RT[f.imdb]) loadRatings();
   if (f.imdb && !SIG[f.imdb]) loadSignals();
   if (!wasEditing) { const el = document.querySelector(`[data-fopen="${f.id}"].card, [data-fopen="${f.id}"].li`); if (el) { el.scrollIntoView({ behavior: RM ? 'auto' : 'smooth', block: 'center' }); el.focus({ preventScroll: true }); } }
@@ -746,7 +768,7 @@ async function commit(f, mutate, msg, ic) {
   try { await save(f); } catch (err) { Object.assign(f, JSON.parse(snap)); norm(f); return fail(err); }
   afterChange(f, msg, ic);
 }
-const OWN = new Set(['epedit', 'epsave', 'epdel', 'chkadd', 'sugrun', 'sugyes', 'sugno', 'colhide', 'colunhide', 'inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
+const OWN = new Set(['finish', 'finok', 'quit', 'epedit', 'epsave', 'epdel', 'chkadd', 'sugrun', 'sugyes', 'sugno', 'colhide', 'colunhide', 'inbox', 'inyes', 'inno', 'ruleadd', 'ruledel', 'colnew', 'coledit', 'coldel', 'coltog', 'colfix', 'tagadd', 'add', 'edit', 'pin', 'view', 'vadd', 'vdate', 'vsave', 'vclear', 'vdel', 'cover', 'uncover', 'del', 'export']);
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-fa],[data-fset],[data-fopen],[data-fsug],[data-fcol]'); if (!b) return;
   if (b.dataset.fcol) { const id = b.dataset.fcol; ui.col = ui.col === id && !b.closest('#f-shin') ? 'all' : id; if ($('#f-sheet').open) $('#f-sheet').close(); if ($('#f-colp').open) $('#f-colp').close(); renderCols(); renderList(); $('#f-collection').scrollIntoView({ behavior: RM ? 'auto' : 'smooth' }); return; }
@@ -757,6 +779,18 @@ document.addEventListener('click', async (e) => {
   if (OWN.has(a) && !isOwner()) return;
   if (a !== 'del' && a !== 'vdel') armed = null;
   const f = cur;
+  if (a === 'finish') { finEdit = !finEdit; openSheet(cur.id); return; }
+  if (a === 'finok') {
+    const v = Math.round(Math.max(1, Math.min(10, parseFloat(String($('#fe-frn').value).replace(',', '.')) || 8)) * 10) / 10, d = today();
+    finEdit = false; ui.st = 'done';
+    await commit(cur, (x) => { x.st = 'done'; x.s = v; const w = x.views[x.views.length - 1]; w.ss = w.ss.map((y) => y || d); }, `${cur.t} — переглянуто, ${v.toFixed(1)}`);
+    renderBar(); renderList(); return;
+  }
+  if (a === 'quit') {
+    const w = watchAt(cur); ui.st = 'drop';
+    await commit(cur, (x) => { x.st = 'drop'; x.dropD = today(); x.pr = Math.max(5, w.p); x.s = x.s || 5; }, `${cur.t} — у закинутих`);
+    renderBar(); renderList(); return;
+  }
   if (a === 'epsea') { epS = +b.dataset.s; epEdit = null; openSheet(cur.id); return; }
   if (a === 'epedit') { epEdit = epEdit === b.dataset.k ? null : b.dataset.k; openSheet(cur.id); const n = $('#fe-ern'); if (n) n.focus(); return; }
   if (a === 'epsave' || a === 'epdel') {
@@ -880,7 +914,9 @@ $('#f-file').addEventListener('change', async (e) => {
   } catch (err) { fail(err); }
 });
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'fe-er') $('#fe-ern').value = (+e.target.value).toFixed(1);
+  if (e.target.id === 'fe-fr') $('#fe-frn').value = (+e.target.value).toFixed(1);
+  else if (e.target.id === 'fe-frn') { const v = parseFloat(String(e.target.value).replace(',', '.')); if (v >= 1 && v <= 10) $('#fe-fr').value = v; }
+  else if (e.target.id === 'fe-er') $('#fe-ern').value = (+e.target.value).toFixed(1);
   else if (e.target.id === 'fe-ern') { const v = parseFloat(String(e.target.value).replace(',', '.')); if (v >= 1 && v <= 10) $('#fe-er').value = v; }
 });
 document.addEventListener('keydown', (e) => { if (e.target.id === 'fe-ern' && e.key === 'Enter') { e.preventDefault(); const b = $('[data-fa=epsave]'); if (b) b.click(); } });
