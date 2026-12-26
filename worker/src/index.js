@@ -7,6 +7,14 @@ import { z } from 'zod';
 //   GET /msearch?q=назва  → пошук фільму чи серіалу (IMDb suggestions, без ключа)
 //   GET /mdetail?id=tt…   → українська назва, режисер, тривалість, жанри (Wikidata), сезони (TVmaze)
 //   GET /meps?id=tt…       → серії серіалу по сезонах (TVmaze) з оцінками IMDb кожної серії (OMDb)
+//   GET /hsearch?q=…       → пошук аніме на Hikka (hikka.io), без ключа
+//   GET /hdetail?slug=…    → деталі аніме з Hikka: укр. назва, опис, жанри, студія, серії
+//   GET /heps?slug=…       → серії аніме (Hikka) у форматі /meps
+//   GET /hlist?u=нік       → публічний список переглядів користувача Hikka
+//   GET /hikka/connect     → перенаправлення на сторінку дозволу Hikka (секрет HIKKA_CLIENT_REF)
+//   GET /hikka/callback    → Hikka повертає reference, Worker обмінює його на токен (HIKKA_CLIENT_SECRET)
+//   GET /hikka/status      → чи підключено запис на Hikka (лише власник)
+//   POST /hikka/push       → оновити запис у списку Hikka (лише власник)
 //   GET /mratings?ids=tt… → IMDb, Metascore, Rotten Tomatoes, нагороди (OMDb, кеш на добу)
 //   GET /ginfo?ids=1,2    → ігри з IGDB: оцінка критиків і гравців, розробник, жанри, час проходження
 //   GET /msignals?ids=tt… → теми й жанри з Wikidata (для автоколекцій), одним запитом
@@ -35,6 +43,11 @@ export default {
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
       if (url.pathname === '/msearch') return await msearch(url, ctx, cors);
       if (url.pathname === '/mdetail') return await mdetail(url, ctx, cors);
+      if (url.pathname === '/hsearch') return await hsearch(url, ctx, cors);
+      if (url.pathname === '/hdetail') return await hdetail(url, ctx, cors);
+      if (url.pathname === '/heps') return await heps(url, ctx, cors);
+      if (url.pathname === '/hlist') return await hlist(url, cors);
+      if (url.pathname.startsWith('/hikka/')) return await hikkaAuth(request, url, env, cors);
       if (url.pathname === '/meps') return await meps(url, env, ctx, cors);
       if (url.pathname === '/mratings') return await mratings(url, env, ctx, cors);
       if (url.pathname === '/ginfo') return await ginfo(url, env, ctx, cors);
@@ -51,6 +64,7 @@ export default {
 
   async scheduled(_event, env, ctx) {
     ctx.waitUntil(keepSupabaseAwake(env));
+    ctx.waitUntil(hikkaKeepAlive(env).catch((e) => console.error('hikka keepalive', e)));
   },
 };
 
@@ -198,6 +212,7 @@ async function db(env) {
   if (!env.DB) throw new Error('D1 not bound');
   if (!schemaReady) {
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
+    await env.DB.prepare('CREATE TABLE IF NOT EXISTS priv (k TEXT PRIMARY KEY, doc TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     await env.DB.prepare('CREATE TABLE IF NOT EXISTS films (id INTEGER PRIMARY KEY AUTOINCREMENT, doc TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)').run();
     schemaReady = true;
   }
@@ -305,6 +320,124 @@ async function meps(url, env, ctx, cors) {
   });
   return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
 }
+/* ---------- Аніме: Hikka (hikka.io) ---------- */
+const HK = 'https://api.hikka.io';
+const hkName = (a) => (a && (a.title_ua || a.title_en || a.title_ja)) || '';
+const hkImg = (u) => (typeof u === 'string' && /^https:\/\/cdn\.hikka\.io\//.test(u) ? u : null);
+const hkDate = (t) => (t ? new Date(t * 1000).toISOString().slice(0, 10) : null);
+const mdPlain = (t) => String(t || '').replace(/\u200b/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]{1,2}([^*_]+)[*_]{1,2}/g, '$1').trim();
+async function hk(path, init) {
+  const r = await fetch(HK + path, { ...init, headers: { 'Content-Type': 'application/json', 'User-Agent': 'HallOfFame/1.0', ...((init && init.headers) || {}) } });
+  if (!r.ok) { const e = new Error('hikka ' + r.status); e.status = r.status; throw e; }
+  return r.json();
+}
+async function hsearch(url, ctx, cors) {
+  const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
+  if (q.length < 2) return json([], 200, cors);
+  const out = await cached('hsearch?q=' + encodeURIComponent(q.toLowerCase()), 86400, ctx, async () => {
+    const d = await hk('/anime?page=1&size=10', { method: 'POST', body: JSON.stringify({ query: q }) });
+    return (d.list || []).map((a) => ({ id: a.slug, name: hkName(a), en: a.title_en || a.title_ja || '', year: a.year || null, poster: hkImg(a.image), mt: a.media_type || null, eps: a.episodes_total || a.episodes_released || null, score: a.score || null }));
+  });
+  return json(out, 200, cors);
+}
+async function hdetail(url, ctx, cors) {
+  const slug = url.searchParams.get('slug') || '';
+  if (!/^[a-z0-9-]{3,120}$/.test(slug)) return json({ error: 'bad slug' }, 400, cors);
+  const out = await cached('hdetail1?slug=' + slug, 604800, ctx, async () => {
+    const a = await hk('/anime/' + slug);
+    return {
+      uk: hkName(a), en: a.title_en || null, year: a.year || null, mt: a.media_type || null, poster: hkImg(a.image),
+      eps: a.episodes_total || a.episodes_released || null, dur: a.duration || null, hs: a.score || null,
+      plot: mdPlain(a.synopsis_ua || a.synopsis_en).slice(0, 1200) || null,
+      genres: (a.genres || []).map((g) => g.name_ua || g.name_en).filter(Boolean).slice(0, 5),
+      studio: (a.companies || []).filter((c) => c.type === 'studio' && c.company).map((c) => c.company.name).slice(0, 2).join(', ') || null,
+    };
+  });
+  return json(out, 200, cors);
+}
+async function heps(url, ctx, cors) {
+  const slug = url.searchParams.get('slug') || '';
+  if (!/^[a-z0-9-]{3,120}$/.test(slug)) return json({ error: 'bad slug' }, 400, cors);
+  const out = await cached('heps1?slug=' + slug, 43200, ctx, async () => {
+    const a = await hk('/anime/' + slug);
+    const eps = [];
+    for (let page = 1; page <= 20; page++) {
+      const d = await hk(`/anime/${slug}/episodes?page=${page}&size=100`).catch(() => null);
+      if (!d) break;
+      for (const e of d.list || []) eps.push({ e: e.index, t: e.title_ua || e.title_en || e.title_ja || null, d: hkDate(e.aired), m: a.duration || null });
+      if (!d.pagination || page >= d.pagination.pages) break;
+    }
+    const total = a.episodes_total || a.episodes_released || 0;
+    const have = new Set(eps.map((e) => e.e));
+    for (let i = 1; i <= Math.min(total, 2000); i++) if (!have.has(i)) eps.push({ e: i, t: null, d: null, m: a.duration || null });
+    eps.sort((x, y) => x.e - y.e);
+    return { bg: null, seasons: eps.length ? [{ n: 1, p: hkImg(a.image), eps }] : [] };
+  });
+  return json(out, 200, { ...cors, 'Cache-Control': 'public, max-age=3600' });
+}
+async function hlist(url, cors) {
+  const u = url.searchParams.get('u') || '';
+  if (!/^[A-Za-z0-9_.-]{2,64}$/.test(u)) return json({ error: 'bad user' }, 400, cors);
+  const out = [];
+  try {
+    for (let page = 1; page <= 30; page++) {
+      const d = await hk(`/watch/${encodeURIComponent(u)}/list?page=${page}&size=100`, { method: 'POST', body: '{}' });
+      for (const w of d.list || []) {
+        const a = w.anime || {};
+        out.push({ slug: a.slug, status: w.status, score: w.score || 0, episodes: w.episodes || 0, rewatches: w.rewatches || 0, start: hkDate(w.start_date), end: hkDate(w.end_date), note: w.note || null, updated: w.updated || 0,
+          t: hkName(a), year: a.year || null, poster: hkImg(a.image), mt: a.media_type || null, eps: a.episodes_total || a.episodes_released || null, hs: a.score || null,
+          genres: (a.genres || []).map((g) => g.name_ua || g.name_en).filter(Boolean).slice(0, 5), plot: mdPlain(a.synopsis_ua || '').slice(0, 1200) || null });
+      }
+      if (!d.pagination || page >= d.pagination.pages) break;
+    }
+  } catch (e) { return json({ error: e.status === 404 ? 'Користувача Hikka не знайдено' : 'Hikka недоступна' }, e.status === 404 ? 404 : 502, cors); }
+  return json(out, 200, { ...cors, 'Cache-Control': 'no-store' });
+}
+async function privGet(env, k) { const D = await db(env); const r = await D.prepare('SELECT doc FROM priv WHERE k = ?').bind(k).first(); return r ? JSON.parse(r.doc) : null; }
+async function privSet(env, k, v) { const D = await db(env); await D.prepare('INSERT INTO priv (k, doc) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET doc = excluded.doc, updated_at = CURRENT_TIMESTAMP').bind(k, JSON.stringify(v)).run(); }
+async function hikkaAuth(request, url, env, cors) {
+  const p = url.pathname;
+  const site = String(env.ALLOWED_ORIGINS || '').split(',')[0].trim().replace(/\/+$/, '') + '/hall-of-fame/#anime';
+  if (p === '/hikka/connect') {
+    if (!env.HIKKA_CLIENT_REF) return new Response('HIKKA_CLIENT_REF не задано', { status: 503 });
+    return Response.redirect(`https://hikka.io/oauth?reference=${encodeURIComponent(env.HIKKA_CLIENT_REF)}&scope=read:watchlist,update:watchlist`, 302);
+  }
+  if (p === '/hikka/callback') {
+    const ref = url.searchParams.get('reference') || '';
+    if (!/^[0-9a-f-]{20,60}$/i.test(ref) || !env.HIKKA_CLIENT_SECRET) return Response.redirect(site + '?hikka=bad', 302);
+    try {
+      const tok = await hk('/auth/token', { method: 'POST', body: JSON.stringify({ request_reference: ref, client_secret: env.HIKKA_CLIENT_SECRET }) });
+      const me = await hk('/user/me', { headers: { auth: tok.secret } });
+      const cfg = (await (await db(env)).prepare("SELECT doc FROM meta WHERE k = 'anime'").first()) || null;
+      const want = cfg ? String(JSON.parse(cfg.doc).hikka || '').toLowerCase() : '';
+      if (!want || want !== String(me.username || '').toLowerCase()) return Response.redirect(site + '?hikka=user', 302);
+      await privSet(env, 'hikka', { secret: tok.secret, user: me.username, at: Date.now() });
+      return Response.redirect(site + '?hikka=ok', 302);
+    } catch (e) { console.error(e); return Response.redirect(site + '?hikka=fail', 302); }
+  }
+  if (!(await isOwner(request, env))) return json({ error: 'Потрібно увійти як власник залу' }, 401, cors);
+  const t = await privGet(env, 'hikka');
+  if (p === '/hikka/status') return json({ ready: !!env.HIKKA_CLIENT_REF, connected: !!t, user: t ? t.user : null }, 200, cors);
+  if (p === '/hikka/push' && request.method === 'POST') {
+    if (!t) return json({ error: 'not-connected' }, 409, cors);
+    const b = await request.json().catch(() => null);
+    if (!b || !/^[a-z0-9-]{3,120}$/.test(b.slug || '')) return json({ error: 'bad slug' }, 400, cors);
+    const ST = ['completed', 'watching', 'planned', 'on_hold', 'dropped'];
+    if (b.remove) { await fetch(`${HK}/watch/${b.slug}`, { method: 'DELETE', headers: { auth: t.secret } }); return json({ ok: true }, 200, cors); }
+    if (!ST.includes(b.status)) return json({ error: 'bad status' }, 400, cors);
+    const body = { status: b.status, score: Math.max(0, Math.min(10, Math.round(+b.score || 0))), episodes: Math.max(0, Math.min(10000, parseInt(b.episodes, 10) || 0)), rewatches: Math.max(0, Math.min(100, parseInt(b.rewatches, 10) || 0)) };
+    const r = await fetch(`${HK}/watch/${b.slug}`, { method: 'PUT', headers: { 'Content-Type': 'application/json', auth: t.secret }, body: JSON.stringify(body) });
+    if (r.status === 401 || r.status === 403) { await (await db(env)).prepare("DELETE FROM priv WHERE k = 'hikka'").run(); return json({ error: 'not-connected' }, 409, cors); }
+    if (!r.ok) return json({ error: 'hikka ' + r.status, detail: (await r.text()).slice(0, 300) }, 502, cors);
+    return json({ ok: true }, 200, cors);
+  }
+  return json({ error: 'not found' }, 404, cors);
+}
+async function hikkaKeepAlive(env) {
+  if (!env.DB) return;
+  const t = await privGet(env, 'hikka');
+  if (t) await fetch(HK + '/user/me', { headers: { auth: t.secret } });
+}
 async function mratings(url, env, ctx, cors) {
   if (!env.OMDB_KEY) return json({}, 200, cors);
   const ids = [...new Set((url.searchParams.get('ids') || '').split(',').filter((x) => /^tt\d{4,10}$/.test(x)))].slice(0, 40);
@@ -411,7 +544,7 @@ async function classify(request, env, ctx, cors) {
   const only = Array.isArray(body.ids) && body.ids.length ? new Set(body.ids.map(Number)) : null;
   // Для кожного фільму — колекції, для яких розбору ще немає або опис колекції змінився.
   const todo = results.map((r) => ({ id: r.id, doc: JSON.parse(r.doc) }))
-    .filter((r) => !only || only.has(r.id))
+    .filter((r) => (!only || only.has(r.id)) && r.doc.kind !== 'anime')
     .map((r) => ({ ...r, stale: cols.filter((c) => body.force || !(r.doc.ai && r.doc.ai.c && r.doc.ai.c[c.id] === colH[c.id])) }))
     .filter((r) => r.stale.length);
   const batch = todo.slice(0, PER_REQUEST);
