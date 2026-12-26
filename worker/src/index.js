@@ -43,6 +43,7 @@ export default {
       if (request.method !== 'GET') return json({ error: 'method not allowed' }, 405, cors);
       if (url.pathname === '/msearch') return await msearch(url, ctx, cors);
       if (url.pathname === '/mdetail') return await mdetail(url, ctx, cors);
+      if (url.pathname === '/himg') return await himg(url, ctx);
       if (url.pathname === '/hsearch') return await hsearch(url, ctx, cors);
       if (url.pathname === '/hdetail') return await hdetail(url, ctx, cors);
       if (url.pathname === '/heps') return await heps(url, ctx, cors);
@@ -331,6 +332,18 @@ async function hk(path, init) {
   if (!r.ok) { const b = await r.json().catch(() => ({})); const e = new Error('hikka ' + r.status + (b.code ? ' ' + b.code : '')); e.status = r.status; e.code = b.code || ''; throw e; }
   return r.json();
 }
+async function himg(url, ctx) {
+  const u = url.searchParams.get('u') || '';
+  if (!/^https:\/\/cdn\.hikka\.io\/[\w\-./]+\.(jpe?g|png|webp)$/i.test(u)) return new Response('bad url', { status: 400 });
+  const key = new Request('https://hof.internal/himg?u=' + encodeURIComponent(u));
+  const hit = await caches.default.match(key);
+  if (hit) return hit;
+  const r = await fetch(u, { headers: { 'User-Agent': 'HallOfFame/1.0' } });
+  if (!r.ok) return new Response('upstream ' + r.status, { status: 502 });
+  const res = new Response(r.body, { headers: { 'Content-Type': r.headers.get('Content-Type') || 'image/jpeg', 'Cache-Control': 'public, max-age=604800', 'Access-Control-Allow-Origin': '*' } });
+  ctx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
+}
 async function hsearch(url, ctx, cors) {
   const q = (url.searchParams.get('q') || '').trim().slice(0, 80);
   if (q.length < 2) return json([], 200, cors);
@@ -400,7 +413,7 @@ async function hikkaAuth(request, url, env, cors) {
   const site = String(env.ALLOWED_ORIGINS || '').split(',')[0].trim().replace(/\/+$/, '') + '/hall-of-fame/#anime';
   if (p === '/hikka/connect') {
     if (!env.HIKKA_CLIENT_REF) return new Response('HIKKA_CLIENT_REF не задано', { status: 503 });
-    return Response.redirect(`https://hikka.io/oauth?reference=${encodeURIComponent(env.HIKKA_CLIENT_REF)}&scope=read:watchlist,update:watchlist`, 302);
+    return Response.redirect(`https://hikka.io/oauth?reference=${encodeURIComponent(env.HIKKA_CLIENT_REF)}&scope=read:user-details,read:watchlist,update:watchlist`, 302);
   }
   if (p === '/hikka/callback') {
     const ref = url.searchParams.get('reference') || '';

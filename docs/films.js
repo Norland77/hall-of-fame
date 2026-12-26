@@ -1096,7 +1096,7 @@ const stage = (() => {
   }
   const texFrom = (f) => new Promise((res) => {
     if (f._tex) return res(f._tex);
-    const img = new Image(); img.crossOrigin = 'anonymous'; img.onerror = () => res(null); img.onload = () => { const t = new T.Texture(img); t.encoding = T.sRGBEncoding; t.anisotropy = R.capabilities.getMaxAnisotropy(); t.needsUpdate = true; f._tex = t; res(t); }; img.src = cover(f);
+    const img = new Image(); img.crossOrigin = 'anonymous'; img.onerror = () => res(null); img.onload = () => { const t = new T.Texture(img); t.encoding = T.sRGBEncoding; t.anisotropy = R.capabilities.getMaxAnisotropy(); t.needsUpdate = true; f._tex = t; res(t); }; img.src = /^https:\/\/cdn\.hikka\.io\//.test(cover(f)) ? WORKER + '/himg?u=' + encodeURIComponent(cover(f)) : cover(f);
   });
   const canvasTex = (w, h, draw) => { const k = document.createElement('canvas'); k.width = w; k.height = h; draw(k.getContext('2d')); const t = new T.CanvasTexture(k); t.encoding = T.sRGBEncoding; return t; };
   const spineTex = (f) => canvasTex(64, 1024, (x) => { x.fillStyle = `hsl(${f.hue},40%,14%)`; x.fillRect(0, 0, 64, 1024); x.save(); x.translate(42, 990); x.rotate(-Math.PI / 2); x.fillStyle = '#fff'; x.font = '800 30px Manrope, sans-serif'; x.fillText(f.t.length > 40 ? f.t.slice(0, 39) + '…' : f.t, 0, 0); x.restore(); });
