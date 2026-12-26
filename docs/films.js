@@ -50,7 +50,7 @@ function applyHall() {
   document.title = h === 'anime' ? 'Аніме-зал слави' : h === 'films' ? 'Кінозал слави' : 'Зал слави';
   window.dispatchEvent(new CustomEvent('hallchange', { detail: h }));
   const q = location.hash.match(/[?&]hikka=(\w+)/), why = (location.hash.match(/[?&]why=([^&]+)/) || [])[1];
-  if (q) { history.replaceState(null, '', '#anime'); setTimeout(() => toast({ ok: 'Hikka підключено: зміни на сайті тепер ідуть і на Hikka', user: 'Hikka: увійди на Hikka тим акаунтом, чий нік вказано в налаштуваннях', bad: 'Hikka: некоректна відповідь', fail: 'Hikka: не вдалося отримати токен' }[q[1]] || 'Hikka: ' + q[1]) + (why ? ' (' + decodeURIComponent(why) + ')' : ''), 600); HKS = null; }
+  if (q) { history.replaceState(null, '', '#anime'); setTimeout(() => toast(({ ok: 'Hikka підключено: зміни на сайті тепер ідуть і на Hikka', user: 'Hikka: увійди на Hikka тим акаунтом, чий нік вказано в налаштуваннях', bad: 'Hikka: некоректна відповідь', fail: 'Hikka: не вдалося отримати токен' }[q[1]] || 'Hikka: ' + q[1]) + (why ? ' (' + decodeURIComponent(why) + ')' : '')), 600); HKS = null; }
   if (fh) {
     if (!loaded) load();
     else { syncHall(); ui.col = 'all'; ui.kind = 'all'; ui.sel = 0; ui.chk = null; if (!films.some((f) => f.st === ui.st)) ui.st = 'done'; renderAll(); stage.sync(); }

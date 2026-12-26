@@ -416,7 +416,7 @@ async function hikkaAuth(request, url, env, cors) {
       if (!want || want !== String(me.username || '').toLowerCase()) return Response.redirect(site + '?hikka=user', 302);
       await privSet(env, 'hikka', { secret: tok.secret, user: me.username, at: Date.now() });
       return Response.redirect(site + '?hikka=ok', 302);
-    } catch (e) { console.error(e); return Response.redirect(site + '?hikka=fail&why=' + encodeURIComponent(step + ':' + (e.code || e.status || e.message || '').toString().slice(0, 60)), 302); }
+    } catch (e) { console.error(e); await privSet(env, 'hikka_err', { step, code: e.code || '', status: e.status || 0, msg: String(e.message || '').slice(0, 200), at: new Date().toISOString() }).catch(() => {}); return Response.redirect(site + '?hikka=fail&why=' + encodeURIComponent(step + ':' + (e.code || e.status || e.message || '').toString().slice(0, 60)), 302); }
   }
   if (!(await isOwner(request, env))) return json({ error: 'Потрібно увійти як власник залу' }, 401, cors);
   const t = await privGet(env, 'hikka');
