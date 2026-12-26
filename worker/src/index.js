@@ -328,7 +328,7 @@ const hkDate = (t) => (t ? new Date(t * 1000).toISOString().slice(0, 10) : null)
 const mdPlain = (t) => String(t || '').replace(/\u200b/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[*_]{1,2}([^*_]+)[*_]{1,2}/g, '$1').trim();
 async function hk(path, init) {
   const r = await fetch(HK + path, { ...init, headers: { 'Content-Type': 'application/json', 'User-Agent': 'HallOfFame/1.0', ...((init && init.headers) || {}) } });
-  if (!r.ok) { const e = new Error('hikka ' + r.status); e.status = r.status; throw e; }
+  if (!r.ok) { const b = await r.json().catch(() => ({})); const e = new Error('hikka ' + r.status + (b.code ? ' ' + b.code : '')); e.status = r.status; e.code = b.code || ''; throw e; }
   return r.json();
 }
 async function hsearch(url, ctx, cors) {
@@ -405,15 +405,18 @@ async function hikkaAuth(request, url, env, cors) {
   if (p === '/hikka/callback') {
     const ref = url.searchParams.get('reference') || '';
     if (!/^[0-9a-f-]{20,60}$/i.test(ref) || !env.HIKKA_CLIENT_SECRET) return Response.redirect(site + '?hikka=bad', 302);
+    let step = 'token';
     try {
-      const tok = await hk('/auth/token', { method: 'POST', body: JSON.stringify({ request_reference: ref, client_secret: env.HIKKA_CLIENT_SECRET }) });
+      const tok = await hk('/auth/token', { method: 'POST', body: JSON.stringify({ request_reference: ref, client_secret: String(env.HIKKA_CLIENT_SECRET).trim() }) });
+      step = 'me';
       const me = await hk('/user/me', { headers: { auth: tok.secret } });
+      step = 'save';
       const cfg = (await (await db(env)).prepare("SELECT doc FROM meta WHERE k = 'anime'").first()) || null;
       const want = cfg ? String(JSON.parse(cfg.doc).hikka || '').toLowerCase() : '';
       if (!want || want !== String(me.username || '').toLowerCase()) return Response.redirect(site + '?hikka=user', 302);
       await privSet(env, 'hikka', { secret: tok.secret, user: me.username, at: Date.now() });
       return Response.redirect(site + '?hikka=ok', 302);
-    } catch (e) { console.error(e); return Response.redirect(site + '?hikka=fail', 302); }
+    } catch (e) { console.error(e); return Response.redirect(site + '?hikka=fail&why=' + encodeURIComponent(step + ':' + (e.code || e.status || e.message || '').toString().slice(0, 60)), 302); }
   }
   if (!(await isOwner(request, env))) return json({ error: 'Потрібно увійти як власник залу' }, 401, cors);
   const t = await privGet(env, 'hikka');
