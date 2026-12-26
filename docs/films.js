@@ -90,7 +90,7 @@ const toDoc = (f) => Object.fromEntries(DOC.map((k) => [k, f[k] ?? null]));
 async function api(path, method = 'GET', body) {
   const headers = {};
   if (body) headers['Content-Type'] = 'application/json';
-  if (method !== 'GET' && sb) { const { data } = await sb.auth.getSession(); if (data.session) headers.Authorization = 'Bearer ' + data.session.access_token; }
+  if ((method !== 'GET' || path.startsWith('/hikka/')) && sb) { const { data } = await sb.auth.getSession(); if (data.session) headers.Authorization = 'Bearer ' + data.session.access_token; }
   const r = await fetch(WORKER + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
