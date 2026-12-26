@@ -694,7 +694,7 @@ function viewBlock(f, v, vi) {
   const own = isOwner(), n = f.views.length;
   const del = own && n > 1 ? `<button type="button" class="del${armed === 'v:' + vi ? ' danger' : ''}" data-fa="vdel" data-v="${vi}">${armed === 'v:' + vi ? 'Точно видалити?' : 'Видалити'}</button>` : '';
   const ed = vEdit && vEdit.v === vi ? editor(f, v) : '';
-  if (f.kind === 'film') {
+  if (f.kind !== 'series') {
     const date = own ? `<button type="button" class="sd" data-fa="vdate" data-v="${vi}" data-k="-1">${v.d ? fmtD(v.d) : 'Вказати дату'}</button>` : `<small>${fmtD(v.d) || '—'}</small>`;
     return `<div class="runb vrow"><div class="runh"><span><b>Перегляд ${vi + 1} · ${esc(v.w)}</b><small style="display:block">${esc(v.lang)}</small></span><span class="row" style="gap:8px">${del}${date}</span></div>${ed}</div>`;
   }
@@ -858,7 +858,7 @@ F.addEventListener('submit', async (e) => {
       Object.assign(f, data);
       if (oldKind !== kind) f.views = f.views.map((v) => (kind === 'series' ? { w: v.w, lang: v.lang, ss: Array(seasons).fill(v.d || null) } : { w: v.w, lang: v.lang, d: v.ss.filter(Boolean).sort().pop() || null }));
       const last = f.views[f.views.length - 1]; last.w = F.w.value; last.lang = F.lang.value;
-      if (kind === 'film' && st === 'done') last.d = date;
+      if (kind !== 'series' && st === 'done') last.d = date;
       if (st === 'drop') f.pinned = false;
       norm(f); await save(f);
     } else {
